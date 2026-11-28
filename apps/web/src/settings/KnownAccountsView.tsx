@@ -6,7 +6,7 @@ import { Plus, Users } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type SyntheticEvent } from "react";
 import { deleteJson, field, getJson, postJson, putJson } from "../api.ts";
 import { useToast } from "../toast.tsx";
-import { fetchCategories, NO_CATEGORIES, type Categories } from "../transactions/TransactionsView.tsx";
+import { fetchCategories, NO_CATEGORIES, type Categories } from "../transactions/categories.ts";
 import { Button } from "../ui/Button.tsx";
 import { List, ListRow } from "../ui/ListRow.tsx";
 import { Sheet } from "../ui/Modal.tsx";

@@ -27,8 +27,8 @@ test("kategorisera med Gör alltid så skapar en regel som även tar tidigare k�
   await page.getByRole("navigation", { name: "Huvudmeny" }).getByRole("link", { name: "Transaktioner" }).click();
 
   await page.getByRole("button", { name: "Ändra kategori för Hörnbutiken Exempelvägen" }).first().click();
-  await page.getByRole("combobox", { name: "Kategori" }).selectOption({ label: "Hushåll › Förbrukning" });
-  await page.getByRole("checkbox", { name: "Gör alltid så för Hörnbutiken Exempelvägen" }).check();
+  await page.getByRole("radio", { name: "Hushåll › Förbrukning" }).check();
+  await page.getByRole("switch", { name: "Gör alltid så för Hörnbutiken Exempelvägen" }).click();
   await page.getByRole("button", { name: "Spara" }).click();
   // Regeln tillämpas direkt på det tidigare köpet, utan fråga (KK-58-A).
   await expect(page.getByText("1 transaktioner fick den nya kategorin.")).toBeVisible();
@@ -50,6 +50,8 @@ test("kategorisera med Gör alltid så skapar en regel som även tar tidigare k�
 
 test("välj flera transaktioner, dölj dem och visa dem igen (V-e2e-hide, KK-49)", async ({ page }) => {
   await useFakeApi(page);
+  // Notisen, inte laddningsraderna som också är status.
+  const toast = page.locator(".ui-toasts").getByRole("status");
   await page.goto("/transaktioner");
   // Listan är grupperad per dag. En rad är ett listelement utan dagens rubrik.
   const row = (name: string) => page.getByRole("main").getByRole("listitem").filter({ hasText: name, hasNot: page.getByRole("heading") });
@@ -58,21 +60,33 @@ test("välj flera transaktioner, dölj dem och visa dem igen (V-e2e-hide, KK-49)
   await page.getByRole("checkbox", { name: "Välj Påhittade Möbler AB" }).check();
   await expect(page.getByText("1 valda")).toBeVisible();
   await page.getByRole("button", { name: "Dölj" }).click();
-  await expect(page.getByRole("status").locator("p")).toHaveText("1 transaktion är dold. De finns under Visa dolda.");
+  await expect(toast.locator("p")).toHaveText("1 transaktion är dold. De finns under Visa dolda.");
   // Notisen syns upptill, aldrig över flikmenyn, och har Ångra (KK-64-B, F).
-  const box = await page.getByRole("status").boundingBox();
+  const box = await toast.boundingBox();
   expect(box?.y ?? 999).toBeLessThan(100);
-  await expect(page.getByRole("status").getByRole("button", { name: "Ångra" })).toBeVisible();
+  await expect(toast.getByRole("button", { name: "Ångra" })).toBeVisible();
   await expect(row("Påhittade Möbler AB")).toHaveCount(0);
 
-  await page.getByRole("checkbox", { name: "Visa dolda" }).check();
+  await page.getByRole("switch", { name: "Visa dolda" }).click();
   await expect(row("Påhittade Möbler AB")).toContainText("Dold");
   await page.getByRole("button", { name: "Välj flera" }).click();
   await page.getByRole("checkbox", { name: "Välj Påhittade Möbler AB" }).check();
   await page.getByRole("button", { name: "Visa igen" }).click();
-  await expect(page.getByRole("status").locator("p")).toHaveText("1 transaktion visas igen.");
-  await page.getByRole("checkbox", { name: "Visa dolda" }).uncheck();
+  await expect(toast.locator("p")).toHaveText("1 transaktion visas igen.");
+  await page.getByRole("switch", { name: "Visa dolda" }).click();
   await expect(row("Påhittade Möbler AB")).toHaveCount(1);
+});
+
+test("preliminära ligger i en egen grupp överst med summa, och bokförda under (V-e2e-pending, KK-56-A)", async ({ page }) => {
+  await useFakeApi(page);
+  await page.goto("/transaktioner");
+  const group = page.getByRole("region", { name: "Preliminärt" });
+  await expect(group.getByRole("heading")).toContainText("1 · −59,00 kr");
+  await expect(group).toContainText("Kaffebaren Exempel");
+  await expect(group).toContainText("Preliminär");
+  // Den preliminära står inte också bland de bokförda.
+  await expect(page.getByRole("main").getByText("Kaffebaren Exempel")).toHaveCount(1);
+  await expect(page.getByRole("main").getByText("Påhittade Möbler AB")).toBeVisible();
 });
 
 test("lägg till en regel som innehåller en text, oavsett versaler (V-e2e-rule-contains, KK-47)", async ({ page }) => {
@@ -375,5 +389,5 @@ test("lägg till ett känt konto, se träffarna innan det sparas och koppla en �
   await page.getByRole("button", { name: "Koppla till känt konto" }).click();
   await page.getByRole("combobox", { name: "Känt konto" }).selectOption({ label: "Kontot A" });
   await page.getByRole("button", { name: "Koppla", exact: true }).click();
-  await expect(page.getByText("Till: Kontot A (vald av dig)")).toBeVisible();
+  await expect(page.getByText("Från: Kontot A (vald av dig)")).toBeVisible();
 });

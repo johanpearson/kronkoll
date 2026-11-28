@@ -1,0 +1,98 @@
+/* Transaktioner i ny design (#253). Färger och mått kommer bara från tokens.css. */
+
+.tx-days,
+main ul.tx-days {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Dagens rubrik, och gruppen Preliminärt med sin summa på samma rad. */
+.tx-day {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 var(--space-2);
+  text-transform: none;
+}
+
+.tx-group {
+  margin-bottom: var(--space-2);
+}
+
+/* En rad: länken tar all plats, pennan eller kryssrutan ligger bredvid. */
+main ul.ui-list > li.tx-row {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--border);
+}
+
+main ul.ui-list > li.tx-row:first-child {
+  border-top: 0;
+}
+
+.tx-link {
+  flex: 1;
+  min-width: 0;
+}
+
+.tx-row-internal .ui-row-label {
+  color: var(--muted);
+}
+
+.tx-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.tx-check {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0 0 0 var(--space-3);
+}
+
+.tx-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tx-search .ui-input {
+  flex: 1;
+}
+
+.tx-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+/* Kategorival och inkomsttyp: en rad per val, med riktiga radioknappar. */
+.cat-option {
+  cursor: pointer;
+}
+
+.cat-option input[type="radio"] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.cat-options {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.split-part {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.split-remaining {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+}

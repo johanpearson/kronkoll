@@ -76,7 +76,7 @@ describe("lånet på en transaktion (KK-59-B)", () => {
   it("visar Lån: <namn> som text och kopplar loss för hand", async () => {
     const puts = api([detail({ loan: { id: "l1", name: "<b>Bolån</b>", source: "auto" } }), detail()]);
     await open();
-    expect(screen.getByText("<b>Bolån</b> (automatiskt)").tagName).toBe("DD");
+    expect(screen.getByText("<b>Bolån</b> (automatiskt)").tagName).toBe("SPAN");
     fireEvent.click(within(section()).getByRole("button", { name: "Koppla loss från lånet" }));
     await settle();
     expect(puts).toEqual([{ path: "/api/transactions/t1/loan", body: { loan_id: null } }]);

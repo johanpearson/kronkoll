@@ -14,13 +14,13 @@ const CATEGORIES = [
   { id: "boende", parent_id: null, name: "Boende", kind: "expense", archived: false },
 ];
 
-function transaction(id: string, date: string, amountMinor: number, counterparty: string) {
+function transaction(id: string, date: string, amountMinor: number, counterparty: string, status: "booked" | "pending" = "booked") {
   return {
     id,
     account_id: "acc_1",
-    status: "booked",
+    status,
     transaction_date: date,
-    booking_date: date,
+    booking_date: status === "pending" ? null : date,
     amount_minor: amountMinor,
     counterparty,
     description: "",
@@ -113,6 +113,8 @@ export async function useFakeApi(
     transaction("t1", "2026-11-12", -41250, "Hörnbutiken Exempelvägen"),
     transaction("t2", "2026-11-05", -18900, "Hörnbutiken Exempelvägen"),
     transaction("t3", "2026-11-03", -129900, "Påhittade Möbler AB"),
+    // En preliminär (KK-56-A): visas i gruppen Preliminärt, inte i dagarnas lista.
+    transaction("t4", "2026-11-13", -5900, "Kaffebaren Exempel", "pending"),
   ];
   const budgets = new Map<string, { category_id: string; budget_minor: number }[]>();
   /** Dolda transaktioner (KK-49). */

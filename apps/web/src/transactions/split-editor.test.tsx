@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
 import { parseKronor } from "./SplitEditor.tsx";
 
+const DETAIL = { ...{}, id: "t1", account: { id: "acc_1", name: "Vardag", type: "checking" }, status: "booked", transaction_date: "2026-10-31", booking_date: "2026-10-31", amount_minor: -124000, counterparty: "CLAS OHLSON", counterparty_norm: "CLAS OHLSON", description: "", category_id: null, category_source: "none", is_internal_transfer: false, manual_transfer: null, transfer_pair: null, splits: [] };
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -48,6 +50,7 @@ function api(options: { existing?: unknown[]; split?: boolean; put?: [number, un
       calls.push({ method, path: url.pathname, body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null, csrf: new Headers(init?.headers).get("x-kronkoll") });
       const respond = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status }));
       if (url.pathname === "/api/categories") return respond(200, CATEGORIES);
+      if (url.pathname === "/api/transactions/t1") return respond(200, DETAIL);
       if (url.pathname === "/api/transactions/t1/splits" && method === "GET") return respond(200, { transaction_id: "t1", amount_minor: -124000, parts: options.existing ?? [] });
       if (method === "PUT") return respond(...(options.put ?? [200, { transaction_id: "t1", parts: 2 }]));
       return respond(200, { period: NOVEMBER, items: [{ ...RECEIPT, split: options.split ?? false }], next_cursor: null });
@@ -64,13 +67,13 @@ async function settle() {
 }
 
 async function openSplit() {
-  window.history.replaceState(null, "", "/transaktioner");
+  window.history.replaceState(null, "", "/transaktioner/t1");
   await act(async () => {
     render(<App />);
     await Promise.resolve();
   });
   await settle();
-  fireEvent.click(screen.getByRole("button", { name: "Dela upp CLAS OHLSON" }));
+  fireEvent.click(screen.getByRole("button", { name: "Dela upp" }));
   await settle();
 }
 
@@ -107,7 +110,6 @@ describe("dela upp en transaktion (KK-19, #32)", () => {
       body: { parts: [{ category_id: "hushall-forbrukning", amount_minor: -90000 }, { category_id: "fritid-hobby", amount_minor: -34000 }] },
       csrf: "1",
     });
-    expect(screen.getByText("CLAS OHLSON").closest("li")?.textContent).toContain("Uppdelad");
     expect(screen.queryByRole("button", { name: "Spara uppdelning" })).toBeNull();
   });
 
@@ -125,7 +127,7 @@ describe("dela upp en transaktion (KK-19, #32)", () => {
     await openSplit();
     fill(1, "hushall-forbrukning", "nio hundra");
     fill(2, "fritid-hobby", "1240");
-    expect(screen.getByText("Belopp för del 1 är inte ett giltigt belopp.")).toBeDefined();
+    expect(screen.getByText("Skriv ett belopp i kronor, t.ex. 1 250,50.")).toBeDefined();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Spara uppdelning" }).disabled).toBe(true);
   });
 
@@ -144,7 +146,6 @@ describe("dela upp en transaktion (KK-19, #32)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ta bort uppdelning" }));
     await settle();
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ parts: [] });
-    expect(screen.getByText("CLAS OHLSON").closest("li")?.textContent).not.toContain("Uppdelad");
   });
 
   it("visar serverns besked om delarna inte stämmer (KK-19-B)", async () => {
@@ -170,7 +171,7 @@ describe("dela upp en transaktion (KK-19, #32)", () => {
   it("Avbryt stänger utan att spara", async () => {
     const calls = api();
     await openSplit();
-    fireEvent.click(screen.getByRole("button", { name: "Avbryt uppdelning" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stäng" }));
     expect(screen.queryByRole("button", { name: "Spara uppdelning" })).toBeNull();
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
   });

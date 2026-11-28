@@ -4,6 +4,8 @@
 import { useState } from "react";
 import { field, patchJson } from "../api.ts";
 import { useToast } from "../toast.tsx";
+import { Button } from "../ui/Button.tsx";
+import { Card } from "../ui/Surface.tsx";
 
 export type IncomeType = "salary" | "parental_benefit" | "other";
 
@@ -48,23 +50,31 @@ export function IncomeTypePicker(props: { transactionId: string; value: IncomeTy
   };
 
   return (
-    <fieldset className="card choices" disabled={busy}>
-      <legend>Inkomsttyp</legend>
-      {INCOME_TYPES.map((t) => (
-        <label key={t.value}>
-          <input type="radio" name="income-type" checked={selected === t.value} onChange={() => void choose(t.value)} />
-          {t.label}
-        </label>
-      ))}
-      <small>Valet gäller även tidigare och kommande inbetalningar från samma avsändare.</small>
-      {failed !== null && (
-        <p role="alert" className="inline-error">
-          <span>Det gick inte att spara inkomsttypen.</span>
-          <button type="button" className="small" onClick={() => void choose(failed)}>
-            Försök igen
-          </button>
-        </p>
-      )}
-    </fieldset>
+    <Card title="Inkomsttyp">
+      <fieldset className="ui-stack income-types" disabled={busy}>
+        <legend className="ui-visually-hidden">Inkomsttyp</legend>
+        <ul className="ui-list">
+          {INCOME_TYPES.map((t) => (
+            <li key={t.value}>
+              <label className="ui-row cat-option">
+                <input type="radio" name="income-type" checked={selected === t.value} onChange={() => void choose(t.value)} />
+                <span className="ui-row-text">
+                  <span className="ui-row-label">{t.label}</span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <p className="ui-caption">Valet gäller även tidigare och kommande inbetalningar från samma avsändare.</p>
+        {failed !== null && (
+          <p role="alert" className="ui-field-error">
+            Det gick inte att spara inkomsttypen.{" "}
+            <Button variant="quiet" onClick={() => void choose(failed)}>
+              Försök igen
+            </Button>
+          </p>
+        )}
+      </fieldset>
+    </Card>
   );
 }

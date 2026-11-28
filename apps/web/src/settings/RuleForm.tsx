@@ -5,7 +5,7 @@
 // den träffar och sparas när användaren bekräftar (KK-39-C). Bankens text visas som text (KK-30).
 import { useEffect, useId, useState, type SyntheticEvent } from "react";
 import { field, patchJson, postJson, type ApiResult } from "../api.ts";
-import type { Categories } from "../transactions/TransactionsView.tsx";
+import type { Categories } from "../transactions/categories.ts";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Switch } from "../ui/Switch.tsx";

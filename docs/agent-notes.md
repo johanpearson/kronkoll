@@ -133,6 +133,19 @@ pnpm --filter @kronkoll/<paket> test:coverage
 - Diagram ritas i sitt slutläge, och animationen från noll körs ovanpå med Web Animations API. Inline-stilar
   i SVG behövs därför inte, och CSP:n stoppar ingenting.
 
+## Transaktioner i ny design (#253)
+
+- Listan hämtar `GET /api/transactions/pending` för gruppen Preliminärt (följer kontofiltret) och `?status=booked` för dagarna
+  under. Gruppen och status-filtret försvinner vid sökning, Visa dolda, Bara okategoriserade och kategorifilter, så att träffarna
+  är alla. Ett fel i hämtningen av gruppen döljer den bara.
+- Kategorierna hämtas och ordnas i `transactions/categories.ts` (användarens ordning, huvudkategori följd av sina underkategorier).
+  Ändra ordningen där, så följer kategorivalen, uppdelningen och regelformuläret med.
+- Kategorivalet är `CategorySheet` (sök, senast använda överst, Gör alltid så). Uppdelningen (`SplitEditor`) görs bara från
+  detaljsidan, inte från listraden.
+- Rader i listan har en `.ui-row`-länk, men Skeleton har också `role="status"`. I E2E: sök notisen med
+  `page.locator(".ui-toasts").getByRole("status")`, annars blir det flera träffar medan listan laddas om.
+- `KnownAccountLink` och `LoanLink` på detaljsidan har fortfarande gamla klasser (`card`, `actions`) och är inte omgjorda.
+
 ## Kända konton (#249, KK-54)
 
 - Byggt som lån (#257): `known_accounts` (namn, matchningstexter som JSON, kategori) och `transactions.known_account_id`/`known_account_source`

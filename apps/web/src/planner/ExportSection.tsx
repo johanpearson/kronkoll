@@ -7,7 +7,7 @@ import { buildExportDoc } from "../export/export-doc.ts";
 import { buildPdf } from "../export/pdf.ts";
 import { buildXlsx } from "../export/xlsx.ts";
 import { useToast } from "../toast.tsx";
-import type { Categories } from "../transactions/TransactionsView.tsx";
+import type { Categories } from "../transactions/categories.ts";
 import type { Guidelines } from "../guidelines/guidelines.ts";
 
 type Format = "xlsx" | "pdf";

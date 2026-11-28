@@ -46,6 +46,7 @@ function api(options: { hide?: [number, unknown] } = {}) {
       const method = init?.method ?? "GET";
       const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status }));
       if (url.pathname === "/api/categories" || url.pathname === "/api/accounts") return json(200, { items: [] });
+      if (url.pathname === "/api/transactions/pending") return json(200, { items: [], total_minor: 0, count: 0 });
       calls.push({ method, url, body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null });
       if (url.pathname === "/api/transactions/hide") return json(...(options.hide ?? [200, { updated: 2, hidden: true }]));
       return json(200, { period: NOVEMBER, items: url.searchParams.get("hidden") === "true" ? hidden : visible, next_cursor: null });
@@ -153,11 +154,13 @@ describe("välj flera och dölj transaktioner (KK-49)", () => {
   it("Visa dolda listar de dolda med texten Dold, och Visa igen visar dem igen (KK-49-B)", async () => {
     const calls = api({ hide: [200, { updated: 1, hidden: false }] });
     await open();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Visa dolda" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Visa dolda" }));
     await settle();
     expect(calls.at(-1)?.url.search).toContain("hidden=true");
     const row = within(screen.getByRole("main")).getByText("Dold butik").closest("li") as HTMLElement;
-    expect(row.querySelector(".tx-notes")?.textContent).toBe("Dold · Okategoriserad");
+    const meta = row.querySelector(".tx-meta")?.textContent ?? "";
+    expect(meta).toContain("Dold");
+    expect(meta).toContain("Okategoriserad");
     expect(row.textContent).not.toContain("räknas inte");
     await click("Välj flera");
     expect(screen.queryByText("Dolda syns inte i listan", { exact: false })).toBeNull();
@@ -171,7 +174,7 @@ describe("välj flera och dölj transaktioner (KK-49)", () => {
     api();
     await open();
     await click("Välj flera");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Visa dolda" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Visa dolda" }));
     await settle();
     expect(screen.queryByRole("region", { name: "Valda transaktioner" })).toBeNull();
     expect(screen.getByText("Dold butik")).toBeTruthy();
@@ -184,7 +187,7 @@ describe("välj flera och dölj transaktioner (KK-49)", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Välj Kaffebaren" }));
     await click("Dölj");
     const region = screen.getByRole("region", { name: "Valda transaktioner" });
-    expect(within(region).getByRole("alert").querySelector("span")?.textContent).toBe("Det gick inte att ändra. Ingenting är ändrat.");
+    expect(within(region).getByRole("alert").textContent).toContain("Det gick inte att ändra. Ingenting är ändrat.");
     expect(screen.getByText("1 valda")).toBeTruthy();
     await click("Försök igen");
     expect(hideCalls(calls)).toEqual([

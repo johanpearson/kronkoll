@@ -52,7 +52,8 @@ async function open() {
   await settle();
 }
 
-const fact = (term: string) => screen.getAllByRole("term").find((t) => t.textContent === term)?.nextElementSibling?.textContent;
+const fact = (term: string) =>
+  [...document.querySelectorAll(".ui-row-label")].find((el) => el.textContent === term)?.closest(".ui-row")?.querySelector(".ui-row-value")?.textContent;
 
 describe("inkomsttyp på transaktionens sida (#40, KK-22-A)", () => {
   it("visar typen och ändrar den med ett tryck, som sparas och lär en regel", async () => {
@@ -74,7 +75,7 @@ describe("inkomsttyp på transaktionens sida (#40, KK-22-A)", () => {
     await settle();
     const alert = screen.getByRole("alert");
     expect(alert.closest("fieldset")?.querySelector("legend")?.textContent).toBe("Inkomsttyp");
-    expect(alert.querySelector("span")?.textContent).toBe("Det gick inte att spara inkomsttypen.");
+    expect(alert.textContent).toContain("Det gick inte att spara inkomsttypen.");
     expect(screen.getByLabelText<HTMLInputElement>("Övrigt").checked).toBe(true);
     // Ingen notis: felet hör till valet (KK-64-D).
     expect(document.querySelector(".ui-toasts")?.children).toHaveLength(0);
