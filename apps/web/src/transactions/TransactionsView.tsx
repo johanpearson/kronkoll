@@ -1,38 +1,24 @@
-// Transaktionslistan (#32, KK-4, KK-9, KK-30): en budgetperiod i taget, grupperad per dag, nyast
-// först. Bankens text renderas alltid som text, aldrig som HTML. Kategorin visas med namn, t.ex.
-// "Mat › Livsmedel". Kategorin kan bytas och transaktionen delas upp direkt i listan. Från budgeten kan
-// listan öppnas filtrerad på en kategori med underkategorier (?period=…&kategori=…, KK-20). Flera rader går att
-// välja och dölja på en gång; dolda syns inte och räknas inte, men finns under Visa dolda (KK-49).
+// Transaktionslistan (#32, KK-4, KK-9, KK-30, #253): en budgetperiod i taget, grupperad per dag, nyast först, med gruppen
+// Preliminärt överst och dess summa (KK-56-A). Bankens text renderas alltid som text, aldrig som HTML. Kategorin visas med namn,
+// t.ex. "Mat › Livsmedel", och byts i ett ark med pennan i raden. Från budgeten kan listan öppnas filtrerad på en kategori med
+// underkategorier (?period=…&kategori=…, KK-20). Flera rader går att välja och dölja på en gång; dolda syns inte och räknas inte,
+// men finns under Visa dolda (KK-49). Listan hämtas i delar med Visa fler.
 import { formatDateShort, formatSek } from "@kronkoll/domain";
-import { Pencil, Search, Split } from "lucide-react";
+import { Receipt, Search } from "lucide-react";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import { AccountFilter, accountParams, useAccountChoices } from "../accounts/account-filter.tsx";
 import { field, getJson, postJson } from "../api.ts";
-import { Link, replaceUrl } from "../router.tsx";
-import { CategoryDot } from "../category-color.tsx";
+import { replaceUrl } from "../router.tsx";
 import { IconButton, PeriodNav } from "../icon-button.tsx";
 import { SyncStatus } from "../sync/SyncStatus.tsx";
 import { useToast } from "../toast.tsx";
-import { CategoryEditor, type CategoryOption } from "./CategoryEditor.tsx";
-import { SplitEditor } from "./SplitEditor.tsx";
-
-interface Transaction {
-  readonly id: string;
-  readonly status: string;
-  readonly transactionDate: string;
-  readonly amountMinor: number;
-  readonly counterparty: string;
-  readonly description: string;
-  readonly categoryId: string | null;
-  readonly isInternalTransfer: boolean;
-  /** Användarens eget val: true = räknas inte (KK-39), false = räknas, null = automatiskt. */
-  readonly manualTransfer: boolean | null;
-  readonly split: boolean;
-  /** Dold av användaren (KK-49). */
-  readonly hidden: boolean;
-  /** Namnet på det kända konto överföringen hör till (KK-54-B), användarens text. Null utan koppling. */
-  readonly knownAccountName: string | null;
-}
+import { Button } from "../ui/Button.tsx";
+import { Card, EmptyState, Skeleton } from "../ui/Surface.tsx";
+import { Switch } from "../ui/Switch.tsx";
+import { fetchCategories, NO_CATEGORIES, type Categories } from "./categories.ts";
+import { CategorySheet, recentCategoryIds } from "./CategorySheet.tsx";
+import { toTransaction, transactionName, type Transaction } from "./transaction.ts";
+import { TransactionRow } from "./TransactionRow.tsx";
 
 export interface Period {
   readonly key: string;
@@ -45,32 +31,6 @@ export function shiftPeriodKey(key: string, months: number): string {
   const [year, month] = key.split("-").map(Number);
   const index = (year ?? 0) * 12 + (month ?? 1) - 1 + months;
   return `${String(Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}`;
-}
-
-const text = (value: unknown) => (typeof value === "string" ? value : "");
-
-/** En rad ur API:ts svar, eller null om den inte ser ut som en transaktion. */
-function toTransaction(raw: unknown): Transaction | null {
-  const id = field(raw, "id");
-  const date = field(raw, "transaction_date");
-  const amount = field(raw, "amount_minor");
-  if (typeof id !== "string" || typeof date !== "string" || typeof amount !== "number") return null;
-  const category = field(raw, "category_id");
-  const manual = field(raw, "manual_transfer");
-  return {
-    id,
-    status: text(field(raw, "status")),
-    transactionDate: date,
-    amountMinor: amount,
-    counterparty: text(field(raw, "counterparty")),
-    description: text(field(raw, "description")),
-    categoryId: typeof category === "string" ? category : null,
-    isInternalTransfer: field(raw, "is_internal_transfer") === true,
-    manualTransfer: typeof manual === "boolean" ? manual : null,
-    split: field(raw, "split") === true,
-    hidden: field(raw, "hidden") === true,
-    knownAccountName: text(field(raw, "known_account_name")) || null,
-  };
 }
 
 export function toPeriod(raw: unknown): Period | null {
@@ -116,8 +76,10 @@ type ListState =
   | { readonly kind: "error" }
   | { readonly kind: "ready"; readonly period: Period; readonly items: readonly Transaction[]; readonly nextCursor: string | null; readonly loadingMore: boolean };
 
-function url(filters: Filters, cursor: string | null): string {
+function url(filters: Filters, cursor: string | null, bookedOnly: boolean): string {
   const params = new URLSearchParams();
+  // De preliminära har sin egen grupp överst, så listan under visar bara de bokförda (KK-56-A).
+  if (bookedOnly) params.set("status", "booked");
   if (filters.period) params.set("period", filters.period);
   if (filters.q.trim() !== "") params.set("q", filters.q.trim());
   if (filters.uncategorized) params.set("uncategorized", "true");
@@ -128,8 +90,8 @@ function url(filters: Filters, cursor: string | null): string {
   return query === "" ? "/api/transactions" : `/api/transactions?${query}`;
 }
 
-async function fetchPage(filters: Filters, cursor: string | null) {
-  const { status, body } = await getJson(url(filters, cursor));
+async function fetchPage(filters: Filters, cursor: string | null, bookedOnly: boolean) {
+  const { status, body } = await getJson(url(filters, cursor, bookedOnly));
   const period = toPeriod(field(body, "period"));
   const rawItems = field(body, "items");
   if (status !== 200 || !period || !Array.isArray(rawItems)) return null;
@@ -144,124 +106,29 @@ function groupByDay(items: readonly Transaction[]): [string, Transaction[]][] {
   return [...days];
 }
 
-export interface Categories {
-  /** Namn per id, t.ex. "Mat › Livsmedel", även för arkiverade. */
-  readonly names: ReadonlyMap<string, string>;
-  /** Det som går att välja: inte arkiverade, sorterade efter namn. */
-  readonly options: readonly CategoryOption[];
-  /** Det som går att budgetera: valbara utgiftskategorier, i samma ordning (KK-20-A). */
-  readonly budgetable: readonly CategoryOption[];
-  /** Huvudkategorin för varje kategori, eller null för en huvudkategori. */
-  readonly parentOf: ReadonlyMap<string, string | null>;
+/** Gruppen Preliminärt visas bara i den vanliga listan, inte i en sökning, ett filter eller bland de dolda. */
+const showsPending = (f: Filters) => !f.hidden && f.q.trim() === "" && !f.uncategorized && f.categoryId === null;
+
+interface Pending {
+  readonly items: readonly Transaction[];
+  readonly totalMinor: number;
 }
 
-export const NO_CATEGORIES: Categories = { names: new Map(), options: [], budgetable: [], parentOf: new Map() };
-
-/** Kategorierna, eller inga om de inte går att hämta. Listan fungerar ändå. */
-export async function fetchCategories(): Promise<Categories> {
-  const { status, body } = await getJson("/api/categories");
-  const items = field(body, "items");
-  if (status !== 200 || !Array.isArray(items)) return NO_CATEGORIES;
-  const raw = new Map<string, { name: string; parent: string | null; archived: boolean; expense: boolean }>();
-  for (const item of items) {
-    const id = field(item, "id");
-    const name = field(item, "name");
-    const parent = field(item, "parent_id");
-    if (typeof id === "string" && typeof name === "string") {
-      raw.set(id, { name, parent: typeof parent === "string" ? parent : null, archived: field(item, "archived") === true, expense: field(item, "kind") === "expense" });
-    }
-  }
-  const names = new Map(
-    [...raw].map(([id, { name, parent }]) => {
-      const parentName = parent === null ? undefined : raw.get(parent)?.name;
-      return [id, parentName === undefined ? name : `${parentName} › ${name}`];
-    }),
-  );
-  const options = [...raw]
-    .filter(([, c]) => !c.archived)
-    .map(([id]) => ({ id, label: names.get(id) ?? id }))
-    .sort((a, b) => a.label.localeCompare(b.label, "sv"));
-  const parentOf = new Map([...raw].map(([id, c]) => [id, c.parent]));
-  return { names, options, budgetable: options.filter((o) => raw.get(o.id)?.expense === true), parentOf };
-}
-
-function Row(props: {
-  transaction: Transaction;
-  categories: Categories;
-  /** Vad som är öppet på raden just nu, om något. */
-  mode: "category" | "split" | null;
-  /** Visas när flera rader väljs: en kryssruta i stället för åtgärderna (KK-49). */
-  selection: { selected: boolean; onToggle: () => void } | null;
-  onOpen: (mode: "category" | "split") => void;
-  onSaved: (categoryId: string) => void;
-  onSplitSaved: (split: boolean) => void;
-  onApplied: (updated: number) => void;
-  onClose: () => void;
-}) {
-  const { transaction: t, categories } = props;
-  const categoryNames = categories.names;
-  const name = t.counterparty || t.description || "Okänd motpart";
-  const notes = [
-    t.knownAccountName === null ? null : `Till: ${t.knownAccountName}`,
-    t.categoryId === null ? null : (categoryNames.get(t.categoryId) ?? null),
-    t.status === "pending" ? "Preliminär" : null,
-    t.hidden ? "Dold" : null,
-    t.manualTransfer === true && !t.hidden ? "Räknas inte" : t.isInternalTransfer && !t.hidden ? "Intern överföring – räknas inte" : null,
-    t.split ? "Uppdelad" : null,
-    t.categoryId === null && !t.split ? "Okategoriserad" : null,
-  ].filter((n): n is string => n !== null);
-  return (
-    <li className={t.isInternalTransfer ? "tx internal" : "tx"}>
-      <div className="tx-main">
-        <span className="tx-name">
-          {props.selection && (
-            <input type="checkbox" aria-label={`Välj ${name}`} checked={props.selection.selected} onChange={props.selection.onToggle} />
-          )}
-          <Link to={`/transaktioner/${encodeURIComponent(t.id)}`}>{name}</Link>
-        </span>
-        <span className={t.amountMinor > 0 ? "amount income" : "amount"}>{formatSek(t.amountMinor)}</span>
-      </div>
-      {notes.length > 0 && (
-        <small className="tx-notes">
-          {t.categoryId !== null && categoryNames.has(t.categoryId) && <CategoryDot categoryId={t.categoryId} parentOf={categories.parentOf} />}
-          {notes.join(" · ")}
-        </small>
-      )}
-      {props.mode === null && props.selection === null && (
-        <div className="tx-actions">
-          <IconButton label={`Ändra kategori för ${name}`} icon={Pencil} onClick={() => { props.onOpen("category"); }} />
-          <IconButton label={`Dela upp ${name}`} icon={Split} onClick={() => { props.onOpen("split"); }} />
-        </div>
-      )}
-      {props.mode === "split" && (
-        <div className="tx-editor">
-          <SplitEditor transactionId={t.id} amountMinor={t.amountMinor} options={categories.options} onSaved={props.onSplitSaved} onClose={props.onClose} />
-        </div>
-      )}
-      {props.mode === "category" && (
-        <div className="tx-editor">
-          <CategoryEditor
-            transactionId={t.id}
-            name={name}
-            counterparty={t.counterparty}
-            description={t.description}
-            options={categories.options}
-            onSaved={props.onSaved}
-            onApplied={props.onApplied}
-            onClose={props.onClose}
-          />
-        </div>
-      )}
-    </li>
-  );
+async function fetchPending(filters: Filters): Promise<Pending | null> {
+  const { status, body } = await getJson(`/api/transactions/pending${filters.accountIds.length > 0 ? `?${accountParams(filters.accountIds)}` : ""}`);
+  const raw = field(body, "items");
+  const total = field(body, "total_minor");
+  if (status !== 200 || !Array.isArray(raw) || typeof total !== "number") return null;
+  return { items: raw.map(toTransaction).filter((t): t is Transaction => t !== null), totalMinor: total };
 }
 
 export function TransactionsView() {
   const [filters, setFilters] = useState<Filters>(filtersFromAddress);
   const [search, setSearch] = useState("");
   const [state, setState] = useState<ListState>({ kind: "loading" });
+  const [pending, setPending] = useState<Pending | null>(null);
   const [categories, setCategories] = useState<Categories>(NO_CATEGORIES);
-  const [editing, setEditing] = useState<{ id: string; mode: "category" | "split" } | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   /** Valda rader när flerval är på (KK-49), annars null. */
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -269,6 +136,7 @@ export function TransactionsView() {
   const [hideFailed, setHideFailed] = useState<boolean | null>(null);
   const accounts = useAccountChoices();
   const toast = useToast();
+  const withPending = showsPending(filters);
 
   useEffect(() => {
     let current = true;
@@ -283,25 +151,28 @@ export function TransactionsView() {
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
-    void fetchPage(filters, null).then((page) => {
+    void Promise.all([fetchPage(filters, null, withPending), withPending ? fetchPending(filters) : Promise.resolve(null)]).then(([page, pendingGroup]) => {
       if (!current) return;
+      setPending(pendingGroup);
       setState(page ? { kind: "ready", ...page, loadingMore: false } : { kind: "error" });
     });
     return () => {
       current = false;
     };
-  }, [filters]);
+  }, [filters, withPending]);
 
   const loadMore = useCallback(async () => {
     if (state.kind !== "ready" || state.nextCursor === null) return;
     setState({ ...state, loadingMore: true });
-    const page = await fetchPage(filters, state.nextCursor);
+    const page = await fetchPage(filters, state.nextCursor, withPending);
     setState(page ? { ...state, items: [...state.items, ...page.items], nextCursor: page.nextCursor, loadingMore: false } : { kind: "error" });
-  }, [filters, state]);
+  }, [filters, state, withPending]);
 
   const period = state.kind === "ready" ? state.period : null;
+  const everything = [...(pending?.items ?? []), ...(state.kind === "ready" ? state.items : [])];
   const update = (id: string, change: Partial<Transaction>) => {
     if (state.kind === "ready") setState({ ...state, items: state.items.map((t) => (t.id === id ? { ...t, ...change } : t)) });
+    setPending((p) => (p === null ? p : { ...p, items: p.items.map((t) => (t.id === id ? { ...t, ...change } : t)) }));
   };
   // Hämtar om samma period, så att transaktioner som regeln ändrade visar sin nya kategori.
   const applied = (updated: number) => {
@@ -356,6 +227,18 @@ export function TransactionsView() {
     event.preventDefault();
     setFilters({ ...filters, period: period?.key ?? filters.period, q: search });
   };
+  const keep = { period: period?.key ?? filters.period };
+  const editingTransaction = editing === null ? undefined : everything.find((t) => t.id === editing);
+  const row = (t: Transaction) => (
+    <TransactionRow
+      key={t.id}
+      transaction={t}
+      categories={categories}
+      selection={selected === null ? null : { selected: selected.has(t.id), onToggle: () => { toggle(t.id); } }}
+      onEditCategory={() => { setEditing(t.id); }}
+    />
+  );
+  const empty = state.kind === "ready" && state.items.length === 0 && (pending?.items.length ?? 0) === 0;
 
   return (
     <main>
@@ -364,108 +247,109 @@ export function TransactionsView() {
         {/* Synkstatus här också, så att det går att synka härifrån (KK-64-A). */}
         <SyncStatus onDone={() => { setFilters((current) => ({ ...current })); }} />
       </div>
-      {filters.categoryId && (
-        <p className="note" role="note">
-          Visar {categories.names.get(filters.categoryId) ?? filters.categoryId} med underkategorier.{" "}
-          <button
-            type="button"
-            className="small"
-            onClick={() => {
-              replaceUrl("/transaktioner");
-              setFilters({ ...filters, period: period?.key ?? filters.period, categoryId: null });
-            }}
-          >
-            Visa alla
-          </button>
-        </p>
-      )}
-      <PeriodNav period={period} onGo={go} />
-      <AccountFilter choices={accounts} selected={filters.accountIds} onChange={(accountIds) => { setFilters({ ...filters, period: period?.key ?? filters.period, accountIds }); }} />
-      <form role="search" onSubmit={onSearch}>
-        <input type="search" aria-label="Sök" placeholder="Sök motpart eller beskrivning" value={search} onChange={(e) => { setSearch(e.target.value); }} />{" "}
-        <IconButton type="submit" label="Sök" icon={Search} />
-      </form>
-      <label>
-        <input
-          type="checkbox"
-          checked={filters.hidden}
-          onChange={(e) => {
-            setSelected(null);
-            setFilters({ ...filters, period: period?.key ?? filters.period, hidden: e.target.checked });
-          }}
-        />{" "}
-        Visa dolda
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={filters.uncategorized}
-          onChange={(e) => { setFilters({ ...filters, period: period?.key ?? filters.period, uncategorized: e.target.checked }); }}
-        />{" "}
-        Bara okategoriserade
-      </label>
-      {selected === null ? (
-        <p>
-          <button type="button" className="small" onClick={() => { setSelected(new Set()); setEditing(null); }}>
-            Välj flera
-          </button>
-        </p>
-      ) : (
-        <section className="card" aria-label="Valda transaktioner">
-          <p>{selected.size === 0 ? "Välj transaktioner i listan." : `${String(selected.size)} valda`}</p>
-          {selected.size >= MAX_SELECTED && <small>Du kan välja högst {MAX_SELECTED} transaktioner åt gången.</small>}
-          {hideFailed !== null && (
-            <p role="alert" className="inline-error">
-              <span>Det gick inte att ändra. Ingenting är ändrat.</span>
-              <button type="button" className="small" disabled={busy} onClick={() => void setHidden(hideFailed)}>
-                Försök igen
-              </button>
-            </p>
-          )}
-          <p className="actions">
-            <button type="button" className="primary" disabled={busy || selected.size === 0} onClick={() => void setHidden(!filters.hidden)}>
-              {filters.hidden ? "Visa igen" : "Dölj"}
-            </button>
-            <button type="button" disabled={busy} onClick={() => { setSelected(null); }}>
-              Avbryt
-            </button>
+      <div className="ui-stack">
+        {filters.categoryId && (
+          <p className="ui-body" role="note">
+            Visar {categories.names.get(filters.categoryId) ?? filters.categoryId} med underkategorier.{" "}
+            <Button
+              variant="quiet"
+              onClick={() => {
+                replaceUrl("/transaktioner");
+                setFilters({ ...filters, ...keep, categoryId: null });
+              }}
+            >
+              Visa alla
+            </Button>
           </p>
-          {!filters.hidden && <small>Dolda syns inte i listan och räknas inte i budget, översikt, insikter eller inkomst.</small>}
+        )}
+        <PeriodNav period={period} onGo={go} />
+        <AccountFilter choices={accounts} selected={filters.accountIds} onChange={(accountIds) => { setFilters({ ...filters, ...keep, accountIds }); }} />
+        <form role="search" className="tx-search" onSubmit={onSearch}>
+          <input type="search" className="ui-input" aria-label="Sök" placeholder="Sök motpart eller beskrivning" value={search} onChange={(e) => { setSearch(e.target.value); }} />
+          <IconButton type="submit" label="Sök" icon={Search} />
+        </form>
+        <Switch
+          checked={filters.hidden}
+          onChange={(hidden) => {
+            setSelected(null);
+            setFilters({ ...filters, ...keep, hidden });
+          }}
+        >
+          Visa dolda
+        </Switch>
+        <Switch checked={filters.uncategorized} onChange={(uncategorized) => { setFilters({ ...filters, ...keep, uncategorized }); }}>
+          Bara okategoriserade
+        </Switch>
+        {selected === null ? (
+          <Button onClick={() => { setSelected(new Set()); setEditing(null); }}>Välj flera</Button>
+        ) : (
+          <Card title="Valda transaktioner">
+            <div className="ui-stack">
+              <p className="ui-body">{selected.size === 0 ? "Välj transaktioner i listan." : `${String(selected.size)} valda`}</p>
+              {selected.size >= MAX_SELECTED && <p className="ui-caption">Du kan välja högst {MAX_SELECTED} transaktioner åt gången.</p>}
+              {hideFailed !== null && (
+                <p role="alert" className="ui-field-error">
+                  Det gick inte att ändra. Ingenting är ändrat.{" "}
+                  <Button variant="quiet" busy={busy} onClick={() => void setHidden(hideFailed)}>
+                    Försök igen
+                  </Button>
+                </p>
+              )}
+              <Button variant="primary" block busy={busy} disabled={selected.size === 0} onClick={() => void setHidden(!filters.hidden)}>
+                {filters.hidden ? "Visa igen" : "Dölj"}
+              </Button>
+              <Button variant="quiet" block disabled={busy} onClick={() => { setSelected(null); }}>
+                Avbryt
+              </Button>
+              {!filters.hidden && <p className="ui-caption">Dolda syns inte i listan och räknas inte i budget, översikt, insikter eller inkomst.</p>}
+            </div>
+          </Card>
+        )}
+      </div>
+
+      {state.kind === "loading" && <Skeleton lines={6} />}
+      {state.kind === "error" && <p role="alert">Det gick inte att hämta transaktionerna. Försök igen om en stund.</p>}
+      {empty && (
+        <EmptyState title={filters.hidden ? "Inga dolda transaktioner i perioden" : "Inga transaktioner i perioden"} icon={Receipt}>
+          Byt period eller ta bort filtren för att se fler.
+        </EmptyState>
+      )}
+      {state.kind === "ready" && pending !== null && pending.items.length > 0 && (
+        <section className="tx-group" aria-label="Preliminärt">
+          <h2 className="ui-caption tx-day">
+            <span>Preliminärt</span>
+            <span className="ui-amount">{`${String(pending.items.length)} · ${formatSek(pending.totalMinor)}`}</span>
+          </h2>
+          <ul className="ui-list">{pending.items.map(row)}</ul>
         </section>
       )}
-
-      {state.kind === "loading" && <p>Hämtar…</p>}
-      {state.kind === "error" && <p role="alert">Det gick inte att hämta transaktionerna. Försök igen om en stund.</p>}
-      {state.kind === "ready" && state.items.length === 0 && <p>{filters.hidden ? "Inga dolda transaktioner i perioden." : "Inga transaktioner i perioden."}</p>}
       {state.kind === "ready" && state.items.length > 0 && (
-        <ul>
+        <ul className="tx-days">
           {groupByDay(state.items).map(([day, items]) => (
             <li key={day} data-day={day}>
-              <h2>{formatDateShort(day)}</h2>
-              <ul>
-                {items.map((t) => (
-                  <Row
-                    key={t.id}
-                    transaction={t}
-                    categories={categories}
-                    mode={editing?.id === t.id ? editing.mode : null}
-                    selection={selected === null ? null : { selected: selected.has(t.id), onToggle: () => { toggle(t.id); } }}
-                    onOpen={(mode) => { setEditing({ id: t.id, mode }); }}
-                    onSaved={(categoryId) => { update(t.id, { categoryId }); }}
-                    onSplitSaved={(split) => { update(t.id, { split }); }}
-                    onApplied={applied}
-                    onClose={() => { setEditing(null); }}
-                  />
-                ))}
-              </ul>
+              <h2 className="ui-caption tx-day">{formatDateShort(day)}</h2>
+              <ul className="ui-list">{items.map(row)}</ul>
             </li>
           ))}
         </ul>
       )}
       {state.kind === "ready" && state.nextCursor !== null && (
-        <button type="button" disabled={state.loadingMore} onClick={() => void loadMore()}>
+        <Button block busy={state.loadingMore} onClick={() => void loadMore()}>
           {state.loadingMore ? "Hämtar…" : "Visa fler"}
-        </button>
+        </Button>
+      )}
+      {editingTransaction && (
+        <CategorySheet
+          transactionId={editingTransaction.id}
+          name={transactionName(editingTransaction)}
+          counterparty={editingTransaction.counterparty}
+          description={editingTransaction.description}
+          options={categories.options}
+          recent={recentCategoryIds(everything.filter((t) => t.id !== editingTransaction.id).map((t) => t.categoryId), categories.options)}
+          onSaved={(categoryId) => { update(editingTransaction.id, { categoryId }); }}
+          onApplied={applied}
+          onClose={() => { setEditing(null); }}
+        />
       )}
     </main>
   );

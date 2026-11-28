@@ -8,7 +8,8 @@ import { field, getJson } from "../api.ts";
 import { CategoryDot } from "../category-color.tsx";
 import { PeriodNav } from "../icon-button.tsx";
 import { Link } from "../router.tsx";
-import { fetchCategories, NO_CATEGORIES, shiftPeriodKey, toPeriod, type Categories, type Period } from "../transactions/TransactionsView.tsx";
+import { fetchCategories, NO_CATEGORIES, type Categories } from "../transactions/categories.ts";
+import { shiftPeriodKey, toPeriod, type Period } from "../transactions/TransactionsView.tsx";
 
 interface Anomaly { readonly categoryId: string; readonly actualMinor: number; readonly baselineMinor: number; readonly diffMinor: number; readonly pct: number | null }
 interface Recurring { readonly name: string; readonly yearly: boolean; readonly amountMinor: number; readonly nextExpected: string; readonly yearlyMinor: number }

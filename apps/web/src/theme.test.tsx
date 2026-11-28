@@ -92,8 +92,8 @@ describe("transaktionsraden (KK-4)", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    const amount = (name: string) => screen.getByText(name).closest("li")?.querySelector(".amount");
-    expect(amount("ARBETSGIVAREN AB")?.classList.contains("income")).toBe(true);
-    expect(amount("ESPRESSO HOUSE")?.classList.contains("income")).toBe(false);
+    const amount = (name: string) => screen.getByText(name).closest("li")?.querySelector(".ui-amount");
+    expect(amount("ARBETSGIVAREN AB")?.classList.contains("ui-amount-positive")).toBe(true);
+    expect(amount("ESPRESSO HOUSE")?.classList.contains("ui-amount-positive")).toBe(false);
   });
 });

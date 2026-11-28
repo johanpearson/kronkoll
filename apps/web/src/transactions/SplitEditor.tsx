@@ -1,10 +1,14 @@
 // Dela upp en transaktion på flera kategorier (#32, KK-19). Delarna skrivs i kronor utan tecken och
 // får transaktionens tecken när de sparas. Vyn visar hela tiden hur mycket som är kvar att fördela,
-// och uppdelningen går bara att spara när det är exakt noll (KK-19-A). Servern kontrollerar samma sak.
+// och uppdelningen går bara att spara när det är exakt noll (KK-19-A). Servern kontrollerar samma sak. Visas i ett ark (#253).
 import { formatSek, parseAmount } from "@kronkoll/domain";
-import { useEffect, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { field, getJson, putJson } from "../api.ts";
-import type { CategoryOption } from "./CategoryEditor.tsx";
+import { AmountInput } from "../ui/AmountInput.tsx";
+import { Button, IconButton } from "../ui/Button.tsx";
+import { Sheet } from "../ui/Modal.tsx";
+import type { CategoryOption } from "./CategorySheet.tsx";
 
 /** Ett positivt belopp i kronor som användaren skrivit, t.ex. "1 240,50", i öre. Annars null. */
 export function parseKronor(text: string): number | null {
@@ -42,6 +46,7 @@ export function SplitEditor(props: {
   const [existing, setExisting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const idBase = useId();
   const path = `/api/transactions/${encodeURIComponent(props.transactionId)}/splits`;
 
   useEffect(() => {
@@ -64,7 +69,11 @@ export function SplitEditor(props: {
     };
   }, [path]);
 
-  if (parts === null) return <p>Hämtar uppdelning…</p>;
+  if (parts === null) return (
+    <Sheet open title="Dela upp transaktionen" onClose={props.onClose}>
+      <p className="ui-body">Hämtar uppdelning…</p>
+    </Sheet>
+  );
 
   const total = Math.abs(props.amountMinor);
   const parsed = parts.map((p) => parseKronor(p.amount));
@@ -97,54 +106,48 @@ export function SplitEditor(props: {
   const save = () => send({ parts: parts.map((p, i) => ({ category_id: p.categoryId, amount_minor: sign * (parsed[i] ?? 0) })) });
 
   return (
-    <div>
-      {parts.map((part, i) => {
-        const n = String(i + 1);
-        const invalid = part.amount.trim() !== "" && parsed[i] === null;
-        return (
-          <p key={part.key}>
-            <label>
-              Kategori för del {n}{" "}
-              <select value={part.categoryId} onChange={(e) => { update(part.key, { categoryId: e.target.value }); }}>
-                <option value="">Välj kategori</option>
-                {props.options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>{" "}
-            <label>
-              Belopp för del {n}{" "}
-              <input type="text" inputMode="decimal" value={part.amount} onChange={(e) => { update(part.key, { amount: e.target.value }); }} />
-            </label>{" "}
-            {parts.length > 2 && (
-              <button type="button" aria-label={`Ta bort del ${n}`} onClick={() => { setParts(parts.filter((p) => p.key !== part.key)); }}>
-                Ta bort
-              </button>
-            )}
-            {invalid && <small> Belopp för del {n} är inte ett giltigt belopp.</small>}
+    <Sheet open title="Dela upp transaktionen" onClose={props.onClose}>
+      <div className="ui-stack">
+        {parts.map((part, i) => {
+          const n = String(i + 1);
+          return (
+            <div key={part.key} className="ui-stack split-part">
+              <div className="ui-field">
+                <label htmlFor={`${idBase}-${String(part.key)}`} className="ui-label">
+                  {`Kategori för del ${n}`}
+                </label>
+                <select id={`${idBase}-${String(part.key)}`} className="ui-input" value={part.categoryId} onChange={(e) => { update(part.key, { categoryId: e.target.value }); }}>
+                  <option value="">Välj kategori</option>
+                  {props.options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <AmountInput label={`Belopp för del ${n}`} value={part.amount} onChange={(amount) => { update(part.key, { amount }); }} />
+              {parts.length > 2 && <IconButton label={`Ta bort del ${n}`} icon={Trash2} danger onClick={() => { setParts(parts.filter((p) => p.key !== part.key)); }} />}
+            </div>
+          );
+        })}
+        <p className="ui-body split-remaining">{`Kvar att fördela: ${formatSek(remaining)}`}</p>
+        {error && (
+          <p role="alert" className="ui-field-error">
+            {error}
           </p>
-        );
-      })}
-      <p>Kvar att fördela: {formatSek(remaining)}</p>
-      {error && <p role="alert">{error}</p>}
-      <p>
-        <button type="button" onClick={() => { setParts([...parts, emptyPart()]); }}>
+        )}
+        <Button icon={Plus} onClick={() => { setParts([...parts, emptyPart()]); }}>
           Lägg till del
-        </button>{" "}
-        <button type="button" className="primary" disabled={busy || !complete} onClick={() => void save()}>
+        </Button>
+        <Button variant="primary" block busy={busy} disabled={!complete} onClick={() => void save()}>
           Spara uppdelning
-        </button>{" "}
+        </Button>
         {existing && (
-          <button type="button" disabled={busy} onClick={() => void send({ parts: [] })}>
+          <Button variant="danger" block busy={busy} onClick={() => void send({ parts: [] })}>
             Ta bort uppdelning
-          </button>
-        )}{" "}
-        <button type="button" onClick={props.onClose}>
-          Avbryt uppdelning
-        </button>
-      </p>
-    </div>
+          </Button>
+        )}
+      </div>
+    </Sheet>
   );
 }

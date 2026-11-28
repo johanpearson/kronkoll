@@ -80,14 +80,16 @@ async function open(path = "/transaktioner/t1") {
   await settle();
 }
 
-const row = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+/** Värdet på raden med etiketten, t.ex. row("Status"). */
+const row = (label: string) =>
+  [...document.querySelectorAll(".ui-row-label")].find((el) => el.textContent === label)?.closest(".ui-row")?.querySelector(".ui-row-value")?.textContent;
 
 describe("detaljsidan för en transaktion (#32)", () => {
   it("visar belopp, datum, status, konto och kategori med källa", async () => {
     api(detail());
     await open();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("K*ICA NARA SOFO 4711 STHLM");
-    expect(document.querySelector("main .amount.big")?.textContent).toBe(formatSek(-41250));
+    expect(document.querySelector("main .ui-display")?.textContent).toBe(formatSek(-41250));
     expect(row("Status")).toBe("Preliminär – väntar på bokföring");
     expect(row("Datum")).toBe("1 nov. 2026");
     expect(row("Konto")).toBe("Privatkonto ••7466");
@@ -155,8 +157,8 @@ describe("detaljsidan för en transaktion (#32)", () => {
     expect(row("Motpost")).toBe(`Sparkonto · ${formatSek(500000)} · 2 nov. 2026`);
     const parts = screen.getByRole("list", { name: "Uppdelning" });
     expect(within(parts).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      `Hushåll › Förbrukning ${formatSek(-30000)}`,
-      `Fritid › Hobby ${formatSek(-11250)}`,
+      `Hushåll › Förbrukning${formatSek(-30000)}`,
+      `Fritid › Hobby${formatSek(-11250)}`,
     ]);
   });
 
@@ -202,12 +204,12 @@ describe("detaljsidan för en transaktion (#32)", () => {
     api(detail());
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Ändra kategori" }));
-    expect(screen.getByRole("combobox", { name: "Kategori" })).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Avbryt" }));
+    expect(screen.getByRole("radiogroup", { name: "Kategorier" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Stäng" }));
     fireEvent.click(screen.getByRole("button", { name: "Dela upp" }));
     await settle();
     expect(screen.getByRole("button", { name: "Spara uppdelning" })).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Avbryt uppdelning" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stäng" }));
     await settle();
     expect(screen.queryByRole("button", { name: "Spara uppdelning" })).toBeNull();
     expect(screen.getByRole("button", { name: "Dela upp" })).toBeDefined();
@@ -241,7 +243,7 @@ describe("detaljsidan för en transaktion (#32)", () => {
     const calls = api(detail(), detail({ category_id: "hushall-forbrukning", category_source: "manual" }));
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Ändra kategori" }));
-    fireEvent.click(screen.getByRole("button", { name: "Avbryt" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stäng" }));
     await settle();
     expect(calls.filter((c) => c.path === "/api/transactions/t1").length).toBe(2);
     expect(row("Kategori")).toBe("Hushåll › Förbrukning (vald av dig)");
@@ -251,7 +253,6 @@ describe("detaljsidan för en transaktion (#32)", () => {
     api(detail());
     await open("/transaktioner/saknas");
     expect(screen.getByRole("alert").textContent).toBe("Transaktionen finns inte.");
-    expect(screen.getByRole("link", { name: "Till transaktionerna" })).toBeDefined();
   });
 
   it("namnet i listan leder till detaljsidan, och fliken Transaktioner är markerad där", async () => {
@@ -268,7 +269,7 @@ describe("detaljsidan för en transaktion (#32)", () => {
       }),
     );
     await open("/transaktioner");
-    fireEvent.click(screen.getByRole("link", { name: "ICA Nära Sofo" }));
+    fireEvent.click(screen.getByRole("link", { name: /ICA Nära Sofo/u }));
     await settle();
     expect(window.location.pathname).toBe("/transaktioner/t1");
     expect(within(screen.getByRole("navigation", { name: "Huvudmeny" })).getByRole("link", { name: "Transaktioner" }).getAttribute("aria-current")).toBe("page");

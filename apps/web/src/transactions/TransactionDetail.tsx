@@ -1,18 +1,22 @@
 // Detaljsidan för en transaktion (#32): allt om den, inklusive bankens råa text som ofta förklarar
-// en okänd motpart, och åtgärderna Ändra kategori, Dela upp och Räkna inte (KK-20-C, KK-39). Räkna inte
+// en okänd motpart, och åtgärderna Ändra kategori, Dela upp och Räkna inte (KK-20-C, KK-39). Kategorivalet och uppdelningen öppnas i ark (#253). Räkna inte
 // tar transaktionen ur budget och översikt; saldot påverkas inte eftersom det kommer från banken.
 // Bankens text renderas alltid som text, aldrig som HTML (KK-30).
 import { formatDateShort, formatSek } from "@kronkoll/domain";
 import { useCallback, useEffect, useState } from "react";
 import { field, getJson, putJson } from "../api.ts";
-import { Link } from "../router.tsx";
-import { CategoryEditor } from "./CategoryEditor.tsx";
+import { Button } from "../ui/Button.tsx";
+import { Chip } from "../ui/Chip.tsx";
+import { List, ListRow } from "../ui/ListRow.tsx";
+import { Card, Skeleton } from "../ui/Surface.tsx";
+import { signedAmount } from "./transaction.ts";
+import { CategorySheet } from "./CategorySheet.tsx";
 import { CategoryReason, toReason, type Reason } from "./CategoryReason.tsx";
 import { INCOME_TYPES, IncomeTypePicker, incomeLabel, type IncomeType } from "./IncomeType.tsx";
 import { KnownAccountLink, knownAccountLabel, toLinkedKnownAccount, type LinkedKnownAccount } from "./KnownAccountLink.tsx";
 import { LoanLink, loanLabel, toLinkedLoan, type LinkedLoan } from "./LoanLink.tsx";
 import { SplitEditor } from "./SplitEditor.tsx";
-import { fetchCategories, NO_CATEGORIES, type Categories } from "./TransactionsView.tsx";
+import { fetchCategories, NO_CATEGORIES, type Categories } from "./categories.ts";
 
 interface Detail {
   readonly id: string;
@@ -121,16 +125,10 @@ export function TransactionDetail({ id }: { id: string }) {
     else setError("Det gick inte att spara. Försök igen.");
   };
 
-  const back = (
-    <p>
-      <Link to="/transaktioner">Till transaktionerna</Link>
-    </p>
-  );
-  if (state.kind === "loading") return <main>{back}<p>Hämtar…</p></main>;
+  if (state.kind === "loading") return <main><Skeleton lines={4} /></main>;
   if (state.kind !== "ready") {
     return (
       <main>
-        {back}
         <p role="alert">{state.kind === "missing" ? "Transaktionen finns inte." : "Det gick inte att hämta transaktionen. Försök igen om en stund."}</p>
       </main>
     );
@@ -148,73 +146,93 @@ export function TransactionDetail({ id }: { id: string }) {
 
   return (
     <main>
-      {back}
-      <h1>{d.counterparty || d.description || "Okänd motpart"}</h1>
-      <p className={d.amountMinor > 0 ? "amount income big" : "amount big"}>{formatSek(d.amountMinor)}</p>
-      <dl className="card facts">
-        <div><dt>Datum</dt><dd>{formatDateShort(d.transactionDate)}</dd></div>
-        <div><dt>Status</dt><dd>{d.status === "pending" ? "Preliminär – väntar på bokföring" : `Bokförd ${formatDateShort(d.bookingDate ?? d.transactionDate)}`}</dd></div>
-        <div><dt>Konto</dt><dd>{d.accountName}</dd></div>
-        <div><dt>Kategori</dt><dd>{category}</dd></div>
-        <div><dt>Räknas</dt><dd>{counting(d)}</dd></div>
-        {d.loan && <div><dt>Lån</dt><dd>{loanLabel(d.loan)}</dd></div>}
-        {d.knownAccount && <div><dt>Känt konto</dt><dd>{`Till: ${knownAccountLabel(d.knownAccount)}`}</dd></div>}
-        {income && <div><dt>Inkomsttyp</dt><dd>{incomeLabel(d.incomeType, d.incomeSource)}</dd></div>}
-        {d.pair && (
-          <div><dt>Motpost</dt><dd>{`${d.pair.accountName} · ${formatSek(d.pair.amountMinor)} · ${formatDateShort(d.pair.transactionDate)}`}</dd></div>
+      <div className="ui-stack">
+        <header className="tx-detail-head">
+          <h1 className="ui-title">{d.counterparty || d.description || "Okänd motpart"}</h1>
+          <p className={d.amountMinor > 0 ? "ui-display ui-amount ui-amount-positive" : "ui-display ui-amount"}>{signedAmount(d.amountMinor, formatSek)}</p>
+          {d.status === "pending" && <Chip tone="warning">Preliminär</Chip>}
+        </header>
+        <Card>
+          <List label="Om transaktionen">
+            <ListRow label="Datum" value={formatDateShort(d.transactionDate)} />
+            <ListRow label="Status" value={d.status === "pending" ? "Preliminär – väntar på bokföring" : `Bokförd ${formatDateShort(d.bookingDate ?? d.transactionDate)}`} />
+            <ListRow label="Konto" value={d.accountName} />
+            <ListRow label="Kategori" value={category} />
+            <ListRow label="Räknas" value={counting(d)} />
+            {d.loan && <ListRow label="Lån" value={loanLabel(d.loan)} />}
+            {d.knownAccount && <ListRow label="Känt konto" value={`${d.amountMinor > 0 ? "Från" : "Till"}: ${knownAccountLabel(d.knownAccount)}`} />}
+            {income && <ListRow label="Inkomsttyp" value={incomeLabel(d.incomeType, d.incomeSource)} />}
+            {d.pair && <ListRow label="Motpost" value={`${d.pair.accountName} · ${formatSek(d.pair.amountMinor)} · ${formatDateShort(d.pair.transactionDate)}`} />}
+          </List>
+        </Card>
+
+        {d.splits.length > 0 && (
+          <Card title="Uppdelning">
+            <List label="Uppdelning">
+              {d.splits.map((p, i) => (
+                <ListRow key={`${p.categoryId}-${String(i)}`} label={name(p.categoryId) ?? p.categoryId} value={formatSek(p.amountMinor)} />
+              ))}
+            </List>
+          </Card>
         )}
-      </dl>
 
-      {d.splits.length > 0 && (
-        <ul aria-label="Uppdelning">
-          {d.splits.map((p, i) => (
-            <li key={`${p.categoryId}-${String(i)}`}>
-              {name(p.categoryId)} <span className="amount">{formatSek(p.amountMinor)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+        {error && (
+          <p role="alert" className="ui-field-error">
+            {error}
+          </p>
+        )}
+        <div className="ui-stack tx-actions-new">
+          <Button variant="primary" block onClick={() => { setMode("category"); }}>
+            Ändra kategori
+          </Button>
+          <Button block onClick={() => { setMode("split"); }}>
+            Dela upp
+          </Button>
+          {!d.internal && (
+            <Button block busy={busy} onClick={() => void setTransfer(true)}>
+              Räkna inte
+            </Button>
+          )}
+          {d.internal && (
+            <Button block busy={busy} onClick={() => void setTransfer(false)}>
+              Räkna med
+            </Button>
+          )}
+          {d.manualTransfer !== null && (
+            <Button variant="quiet" block busy={busy} onClick={() => void setTransfer(null)}>
+              Låt Kronkoll avgöra
+            </Button>
+          )}
+          {/* Varför kategorin är vad den är (KK-58-D). En uppdelad transaktion har flera kategorier. */}
+          {d.reason !== null && d.splits.length === 0 && <CategoryReason reason={d.reason} names={categories.names} />}
+        </div>
+        {/* En lånebetalning är en utgift, men en som redan är kopplad kan alltid kopplas loss. */}
+        {(d.loan !== null || d.amountMinor < 0) && <LoanLink transactionId={d.id} loan={d.loan} onSaved={() => void load()} />}
+        <KnownAccountLink transactionId={d.id} account={d.knownAccount} onSaved={() => void load()} />
+        {income && <IncomeTypePicker transactionId={d.id} value={d.incomeType} onSaved={() => void load()} />}
 
-      {error && <p role="alert">{error}</p>}
-      {mode === null && (
-        <p className="actions">
-          <button type="button" onClick={() => { setMode("category"); }}>Ändra kategori</button>
-          <button type="button" onClick={() => { setMode("split"); }}>Dela upp</button>
-          {!d.internal && <button type="button" disabled={busy} onClick={() => void setTransfer(true)}>Räkna inte</button>}
-          {d.internal && <button type="button" disabled={busy} onClick={() => void setTransfer(false)}>Räkna med</button>}
-          {d.manualTransfer !== null && <button type="button" disabled={busy} onClick={() => void setTransfer(null)}>Låt Kronkoll avgöra</button>}
-        </p>
-      )}
-      {/* Varför kategorin är vad den är (KK-58-D). En uppdelad transaktion har flera kategorier. */}
-      {mode === null && d.reason !== null && d.splits.length === 0 && <CategoryReason reason={d.reason} names={categories.names} />}
-      {/* En lånebetalning är en utgift, men en som redan är kopplad kan alltid kopplas loss. */}
-      {mode === null && (d.loan !== null || d.amountMinor < 0) && <LoanLink transactionId={d.id} loan={d.loan} onSaved={() => void load()} />}
-      {mode === null && <KnownAccountLink transactionId={d.id} account={d.knownAccount} onSaved={() => void load()} />}
-      {mode === null && income && <IncomeTypePicker transactionId={d.id} value={d.incomeType} onSaved={() => void load()} />}
+        <Card title="Från banken">
+          <List label="Från banken">
+            <ListRow label="Motpart" value={d.counterparty || "–"} />
+            <ListRow label="Meddelande" value={d.description || "–"} />
+            <ListRow label="Matchas som" value={d.counterpartyNorm || "–"} />
+          </List>
+        </Card>
+      </div>
       {mode === "category" && (
-        <section className="card tx-editor">
-          <CategoryEditor
-            transactionId={d.id}
-            name={d.counterparty || d.description || "motparten"}
-            counterparty={d.counterparty}
-            description={d.description}
-            options={categories.options} onSaved={() => undefined} onApplied={close} onClose={close} />
-        </section>
+        <CategorySheet
+          transactionId={d.id}
+          name={d.counterparty || d.description || "motparten"}
+          counterparty={d.counterparty}
+          description={d.description}
+          options={categories.options}
+          recent={[]}
+          onSaved={() => undefined}
+          onApplied={close}
+          onClose={close}
+        />
       )}
-      {mode === "split" && (
-        <section className="card tx-editor">
-          <SplitEditor transactionId={d.id} amountMinor={d.amountMinor} options={categories.options} onSaved={() => undefined} onClose={close} />
-        </section>
-      )}
-
-      <section className="card" aria-label="Från banken">
-        <h2>Från banken</h2>
-        <dl className="facts">
-          <div><dt>Motpart</dt><dd>{d.counterparty || "–"}</dd></div>
-          <div><dt>Meddelande</dt><dd>{d.description || "–"}</dd></div>
-          <div><dt>Matchas som</dt><dd>{d.counterpartyNorm || "–"}</dd></div>
-        </dl>
-      </section>
+      {mode === "split" && <SplitEditor transactionId={d.id} amountMinor={d.amountMinor} options={categories.options} onSaved={() => undefined} onClose={close} />}
     </main>
   );
 }

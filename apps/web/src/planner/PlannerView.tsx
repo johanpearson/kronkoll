@@ -15,7 +15,8 @@ import { PeriodNav } from "../icon-button.tsx";
 import { Link } from "../router.tsx";
 import { CategoryDot } from "../category-color.tsx";
 import { useToast } from "../toast.tsx";
-import { fetchCategories, NO_CATEGORIES, shiftPeriodKey, type Categories } from "../transactions/TransactionsView.tsx";
+import { fetchCategories, NO_CATEGORIES, type Categories } from "../transactions/categories.ts";
+import { shiftPeriodKey } from "../transactions/TransactionsView.tsx";
 import { ExportSection } from "./ExportSection.tsx";
 import { clearDraft, loadDraft, saveDraft, type Draft, type IncomeRow } from "./planner-draft.ts";
 

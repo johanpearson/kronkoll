@@ -5,6 +5,7 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";
 import "./styles/ui.css";
+import "./styles/transactions.css";
 import { App } from "./App.tsx";
 import { registerServiceWorker } from "./pwa.ts";
 import { startHistory } from "./router.tsx";

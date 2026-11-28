@@ -102,7 +102,7 @@ describe("det kända kontot på en transaktion (KK-54-B, KK-54-C)", () => {
   it("visar Till: <namn> som text och kopplar loss för hand", async () => {
     const puts = api([detail({ known_account: { id: "k1", name: "<b>Konto A</b>", source: "auto" } }), detail()]);
     await open();
-    expect(screen.getByText("Till: <b>Konto A</b> (automatiskt)").tagName).toBe("DD");
+    expect(screen.getByText("Till: <b>Konto A</b> (automatiskt)").tagName).toBe("SPAN");
     fireEvent.click(within(section()).getByRole("button", { name: "Koppla loss från kontot" }));
     await settle();
     expect(puts).toEqual([{ path: "/api/transactions/t1/known-account", body: { known_account_id: null } }]);

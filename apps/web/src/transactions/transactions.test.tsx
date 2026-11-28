@@ -41,6 +41,8 @@ function api(pages: unknown[], status = 200) {
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "https://app.test");
       // Kategorierna och kontona hämtas en gång vid start och räknas inte som en sida.
       if (url.pathname === "/api/categories" || url.pathname === "/api/accounts") return Promise.resolve(new Response(JSON.stringify({ items: [] }), { status: 200 }));
+      // Gruppen Preliminärt har en egen adress och räknas inte som en sida.
+      if (url.pathname === "/api/transactions/pending") return Promise.resolve(new Response(JSON.stringify({ items: [], total_minor: 0, count: 0 }), { status: 200 }));
       urls.push(url);
       const body = pages[Math.min(urls.length - 1, pages.length - 1)];
       return Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -182,7 +184,7 @@ describe("Transaktioner (#32, KK-4, KK-9, KK-30)", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "Sök" }), { target: { value: "ica" } });
     fireEvent.submit(screen.getByRole("search"));
     await settle();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Bara okategoriserade" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Bara okategoriserade" }));
     await settle();
     const last = urls.at(-1);
     expect(last?.pathname).toBe("/api/transactions");
@@ -220,13 +222,91 @@ describe("Transaktioner (#32, KK-4, KK-9, KK-30)", () => {
   it("visar ett tomt läge när inget matchar", async () => {
     api([{ period: NOVEMBER, items: [], next_cursor: null }]);
     await at("/transaktioner");
-    expect(screen.getByText("Inga transaktioner i perioden.")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Inga transaktioner i perioden" })).toBeDefined();
   });
 
   it("visar ett fel när API:t inte svarar", async () => {
     api([{ error: "unavailable" }], 503);
     await at("/transaktioner");
     expect(screen.getByRole("alert").textContent).toBe("Det gick inte att hämta transaktionerna. Försök igen om en stund.");
+  });
+});
+
+describe("Preliminärt och etiketter (#253, KK-56-A)", () => {
+  /** Ett API som svarar med en lista och en grupp preliminära, och minns adresserna. */
+  function withPending(pending: unknown[], booked: unknown[]) {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "https://app.test");
+        const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+        if (url.pathname === "/api/categories" || url.pathname === "/api/accounts") return json({ items: [] });
+        urls.push(url.pathname + url.search);
+        if (url.pathname === "/api/transactions/pending") return json({ items: pending, total_minor: -70000, count: pending.length });
+        return json({ period: NOVEMBER, items: booked, next_cursor: null });
+      }),
+    );
+    return urls;
+  }
+
+  it("visar Preliminärt överst med antal och summa, och listar bara bokförda under", async () => {
+    const urls = withPending([tx({ id: "p1", status: "pending", counterparty: "KAFFEBAR" }), tx({ id: "p2", status: "pending", counterparty: "BIOGRAFEN" })], [tx({ id: "b1", counterparty: "BOKFÖRD BUTIK" })]);
+    await at("/transaktioner");
+    const group = screen.getByRole("region", { name: "Preliminärt" });
+    expect(group.querySelector("h2")?.textContent.replace(/\s/gu, " ")).toBe(`Preliminärt2 · ${formatSek(-70000).replace(/\s/gu, " ")}`);
+    expect(within(group).getByText("KAFFEBAR").closest("li")?.textContent).toContain("Preliminär");
+    expect(within(group).queryByText("BOKFÖRD BUTIK")).toBeNull();
+    expect(screen.getByText("BOKFÖRD BUTIK")).toBeDefined();
+    expect(urls.find((u) => u.startsWith("/api/transactions?"))).toContain("status=booked");
+    expect(group.compareDocumentPosition(screen.getByText("BOKFÖRD BUTIK")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("gruppen och status-filtret försvinner när man söker, så att träffarna är alla", async () => {
+    const urls = withPending([tx({ id: "p1", status: "pending", counterparty: "KAFFEBAR" })], [tx({ id: "b1", counterparty: "BOKFÖRD BUTIK" })]);
+    await at("/transaktioner");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Sök" }), { target: { value: "kaffe" } });
+    fireEvent.submit(screen.getByRole("search"));
+    await settle();
+    expect(screen.queryByRole("region", { name: "Preliminärt" })).toBeNull();
+    const last = new URL(urls.filter((u) => u.startsWith("/api/transactions?")).at(-1) ?? "", "https://app.test");
+    expect(last.searchParams.has("status")).toBe(false);
+    expect(last.searchParams.get("q")).toBe("kaffe");
+  });
+
+  it("klarar sig utan gruppen när den inte går att hämta", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const path = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+        if (path.startsWith("/api/transactions/pending")) return Promise.resolve(new Response("{}", { status: 503 }));
+        const body = path.startsWith("/api/transactions") ? { period: NOVEMBER, items: [tx({ counterparty: "ENDA" })], next_cursor: null } : { items: [] };
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      }),
+    );
+    await at("/transaktioner");
+    expect(screen.getByText("ENDA")).toBeDefined();
+    expect(screen.queryByRole("region", { name: "Preliminärt" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("märker uttag från sparande och kända konton med text, och inkomster med plus", async () => {
+    withPending(
+      [],
+      [
+        tx({ id: "u", counterparty: "SPARKONTO", kind: "saving_withdrawal", is_internal_transfer: true, amount_minor: 100000 }),
+        tx({ id: "k1", counterparty: "UTLÄGG UT", known_account_name: "Konto A" }),
+        tx({ id: "k2", counterparty: "UTLÄGG IN", known_account_name: "Konto A", amount_minor: 5000 }),
+      ],
+    );
+    await at("/transaktioner");
+    const row = (name: string) => screen.getByText(name).closest("li")?.textContent ?? "";
+    expect(row("SPARKONTO")).toContain("Uttag från sparande");
+    expect(row("SPARKONTO")).not.toContain("Intern överföring");
+    expect(row("SPARKONTO")).toContain(`+${formatSek(100000)}`);
+    expect(row("UTLÄGG UT")).toContain("Till: Konto A");
+    expect(row("UTLÄGG IN")).toContain("Från: Konto A");
+    expect(row("UTLÄGG UT")).not.toContain("+");
   });
 });
 

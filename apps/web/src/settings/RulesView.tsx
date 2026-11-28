@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { deleteJson, field, getJson, postJson, putJson } from "../api.ts";
 import { SyncStatus } from "../sync/SyncStatus.tsx";
 import { useToast } from "../toast.tsx";
-import { fetchCategories, NO_CATEGORIES, type Categories } from "../transactions/TransactionsView.tsx";
+import { fetchCategories, NO_CATEGORIES, type Categories } from "../transactions/categories.ts";
 import { Button } from "../ui/Button.tsx";
 import { Chip } from "../ui/Chip.tsx";
 import { List, ListRow } from "../ui/ListRow.tsx";
