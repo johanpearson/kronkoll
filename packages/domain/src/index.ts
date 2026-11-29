@@ -232,3 +232,13 @@ export {
 } from "./overview-cards.ts";
 export { balanceHistory, type BalancePoint, type DailyFlow } from "./balance-history.ts";
 export { excludedAccountSources, type ExcludedOutgoing, type IncomeSourceCandidate } from "./income-sources.ts";
+export {
+  isOverdue,
+  PLANNED_AMOUNT_TOLERANCE_PERCENT,
+  PLANNED_WINDOW_DAYS,
+  plannedMatches,
+  suggestLinks,
+  validatePlanned,
+  type BankCandidate,
+  type PlannedItem,
+} from "./planned.ts";

@@ -361,6 +361,34 @@ export const knownAccounts = sqliteTable(
 );
 
 /**
+ * Egna kommande poster (KK-57): något användaren vet kommer men som banken inte visat än. Posten gäller en gång och tas bort när en
+ * liknande banktransaktion kopplas. `declined` är en JSON-lista med transaktioner som användaren sagt nej till som koppling.
+ * Texten är användarens och renderas som text (KK-30). Tas kontot bort tas posterna med.
+ */
+export const plannedItems = sqliteTable(
+  "planned_items",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    /** Positivt för en inkomst, negativt för en utgift, aldrig noll. */
+    amountMinor: integer("amount_minor").notNull(),
+    categoryId: text("category_id").references(() => categories.id, { onDelete: "set null" }),
+    text: text("text").notNull().default(""),
+    declined: text("declined").notNull().default("[]"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("planned_items_date", isoDate("date")),
+    check("planned_items_amount", sql`amount_minor <> 0`),
+    check("planned_items_text", sql`length(text) <= 80`),
+    index("planned_items_account_date").on(t.accountId, t.date),
+  ],
+);
+
+/**
  * Web Push-prenumerationer (KK-27, D-notify), en per enhet. Adressen är push-tjänstens och
  * nycklarna är webbläsarens publika nyckel och hemlighet för krypteringen. `topics` är de valda
  * notistyperna som JSON-lista. Samma adress igen ersätter raden.
