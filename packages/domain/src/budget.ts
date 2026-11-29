@@ -160,6 +160,8 @@ export interface BudgetFigures {
   /** Budget i öre, eller null om ingen budget är satt. */
   readonly budgetMinor: number | null;
   readonly actualMinor: number;
+  /** Den del av utfallet som är preliminär (KK-56-D, KK-66-C). */
+  readonly pendingMinor: number;
   /** Kvar i öre, eller null utan budget. */
   readonly remainingMinor: number | null;
   /** Utfall i procent av budget, avrundat. Null utan budget eller med budget noll. */
@@ -178,18 +180,21 @@ export interface BudgetByMainCategory {
   readonly groups: readonly BudgetGroup[];
   /** Okategoriserade utgifter, som inte hör till någon huvudkategori. */
   readonly uncategorizedMinor: number;
+  /** Den preliminära delen av de okategoriserade utgifterna. */
+  readonly uncategorizedPendingMinor: number;
   /** Summan av huvudkategoriernas budget, där varje grupp räknas en gång. */
   readonly totalBudgetMinor: number;
   readonly totalActualMinor: number;
   readonly excludedInternalMinor: number;
 }
 
-function figures(categoryId: string, budgetMinor: number | null, actualMinor: number): BudgetFigures {
-  if (budgetMinor === null) return { categoryId, budgetMinor, actualMinor, remainingMinor: null, percent: null, over: false };
+function figures(categoryId: string, budgetMinor: number | null, actualMinor: number, pendingMinor: number): BudgetFigures {
+  if (budgetMinor === null) return { categoryId, budgetMinor, actualMinor, pendingMinor, remainingMinor: null, percent: null, over: false };
   return {
     categoryId,
     budgetMinor,
     actualMinor,
+    pendingMinor,
     remainingMinor: budgetMinor - actualMinor,
     percent: budgetMinor === 0 ? null : Math.round((actualMinor * 100) / budgetMinor),
     over: actualMinor > budgetMinor,
@@ -205,6 +210,8 @@ function figures(categoryId: string, budgetMinor: number | null, actualMinor: nu
 export function budgetByMainCategory(input: SpendingInput & { readonly lines: readonly BudgetLineInput[] }): BudgetByMainCategory {
   validateLines(input.lines, input.categories);
   const spending = spendingByCategory(input);
+  // Den preliminära delen av utfallet räknas med samma regler, bara på de preliminära transaktionerna.
+  const pending = spendingByCategory({ ...input, transactions: input.transactions.filter((t) => t.status === "pending") });
   const budget = new Map(input.lines.map((l) => [l.categoryId, l.amountMinor]));
   const byId = new Map(input.categories.map((c) => [c.id, c]));
   const name = (id: string) => byId.get(id)?.name ?? id;
@@ -218,12 +225,13 @@ export function budgetByMainCategory(input: SpendingInput & { readonly lines: re
     const subIds = input.categories.filter((c) => c.parentId === mainId).map((c) => c.id);
     const subcategories = subIds
       .filter((id) => budget.has(id) || (spending.get(id) ?? 0) !== 0)
-      .map((id) => figures(id, budget.get(id) ?? null, spending.get(id) ?? 0))
+      .map((id) => figures(id, budget.get(id) ?? null, spending.get(id) ?? 0, pending.get(id) ?? 0))
       .sort(byName);
     const actual = sumMinor([spending.get(mainId) ?? 0, ...subIds.map((id) => spending.get(id) ?? 0)]);
+    const pendingActual = sumMinor([pending.get(mainId) ?? 0, ...subIds.map((id) => pending.get(id) ?? 0)]);
     const subBudgets = subIds.flatMap((id) => (budget.has(id) ? [budget.get(id) ?? 0] : []));
     const groupBudget = budget.get(mainId) ?? (subBudgets.length > 0 ? sumMinor(subBudgets) : null);
-    return { ...figures(mainId, groupBudget, actual), subcategories };
+    return { ...figures(mainId, groupBudget, actual, pendingActual), subcategories };
   });
 
   const excludedInternalMinor = sumMinor(
@@ -235,6 +243,7 @@ export function budgetByMainCategory(input: SpendingInput & { readonly lines: re
     period: input.period.key,
     groups: groups.sort(byName),
     uncategorizedMinor: spending.get(null) ?? 0,
+    uncategorizedPendingMinor: pending.get(null) ?? 0,
     totalBudgetMinor: sumMinor(groups.map((g) => g.budgetMinor ?? 0)),
     totalActualMinor: sumMinor([...spending.values()]),
     excludedInternalMinor,
