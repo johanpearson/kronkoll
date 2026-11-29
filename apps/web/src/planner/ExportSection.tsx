@@ -1,5 +1,6 @@
 // Dela eller exportera perioden (KK-43): Excel och en lättläst PDF. Filen byggs i webbläsaren av det som är
 // sparat för perioden, och på en telefon öppnas delningsmenyn. Inget lämnar enheten (KK-43-B).
+import { FileSpreadsheet, FileText } from "lucide-react";
 import { useState } from "react";
 import { fetchBudget } from "../budget/budget-data.ts";
 import { deliverFile } from "../export/deliver.ts";
@@ -9,6 +10,8 @@ import { buildXlsx } from "../export/xlsx.ts";
 import { useToast } from "../toast.tsx";
 import type { Categories } from "../transactions/categories.ts";
 import type { Guidelines } from "../guidelines/guidelines.ts";
+import { Button } from "../ui/Button.tsx";
+import { Card } from "../ui/Surface.tsx";
 
 type Format = "xlsx" | "pdf";
 
@@ -42,20 +45,19 @@ export function ExportSection(props: { guidelines: Guidelines; categories: Categ
   };
 
   return (
-    <section className="card" aria-label="Dela eller exportera">
-      <h2>Dela eller exportera</h2>
-      <p>
+    <Card title="Dela eller exportera">
+      <p className="ui-body">
         Budgeten för perioden som visas, som sparade. På telefonen öppnas delningsmenyn, annars laddas filen ned. Filen skapas här på enheten.
       </p>
-      <p className="actions">
-        <button type="button" disabled={busy} onClick={() => void run("xlsx")}>
+      <div className="ui-actions">
+        <Button icon={FileSpreadsheet} busy={busy} onClick={() => void run("xlsx")}>
           Excel (.xlsx)
-        </button>
-        <button type="button" disabled={busy} onClick={() => void run("pdf")}>
+        </Button>
+        <Button icon={FileText} busy={busy} onClick={() => void run("pdf")}>
           Lättläst sida (PDF)
-        </button>
-      </p>
+        </Button>
+      </div>
       {message && <p role="alert">{message}</p>}
-    </section>
+    </Card>
   );
 }

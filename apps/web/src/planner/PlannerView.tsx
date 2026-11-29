@@ -12,8 +12,15 @@ import { fetchBudget, type Budget } from "../budget/budget-data.ts";
 import { DeleteBudget } from "../budget/DeleteBudget.tsx";
 import { fetchGuidelines, type GuidelineCategory, type Guidelines } from "../guidelines/guidelines.ts";
 import { PeriodNav } from "../icon-button.tsx";
+import { Plus, Trash2 } from "lucide-react";
 import { Link } from "../router.tsx";
 import { CategoryDot } from "../category-color.tsx";
+import { Button, IconButton } from "../ui/Button.tsx";
+import { Chip } from "../ui/Chip.tsx";
+import { List, ListRow } from "../ui/ListRow.tsx";
+import { Dialog } from "../ui/Modal.tsx";
+import { Switch } from "../ui/Switch.tsx";
+import { Card, Skeleton } from "../ui/Surface.tsx";
 import { useToast } from "../toast.tsx";
 import { fetchCategories, NO_CATEGORIES, type Categories } from "../transactions/categories.ts";
 import { shiftPeriodKey } from "../transactions/TransactionsView.tsx";
@@ -133,135 +140,163 @@ function PlannerForm(props: { guidelines: Guidelines; budget: Budget | null; cat
   const history = Array.from({ length: HISTORY }, (_, i) => shiftPeriodKey(g.period.key, i - HISTORY));
 
   return (
-    <form className="card planner" aria-label="Planera budget" onSubmit={(e) => void saveAsBudget(e)}>
-      <h2>Inkomst</h2>
-      {incomes.length === 0 && <p>Lägg till en inkomst för att se vad som blir över.</p>}
-      {incomes.map((i) => (
-        <div key={i.id} className="income-row">
-          <input aria-label="Namn på inkomsten" placeholder="Namn" value={i.name} onChange={(e) => { setIncome(i.id, { name: e.target.value }); }} />
-          <input aria-label={`Belopp för ${i.name === "" ? "inkomsten" : i.name} (kr)`} inputMode="decimal" placeholder="0" value={i.text} onChange={(e) => { setIncome(i.id, { text: e.target.value }); }} />
-          <button type="button" className="small" aria-label={`Ta bort ${i.name === "" ? "inkomsten" : i.name}`} onClick={() => { update({ ...draft, incomes: incomes.filter((x) => x.id !== i.id) }); }}>
-            Ta bort
-          </button>
-        </div>
-      ))}
-      <p>
-        <button type="button" className="small" onClick={addIncome}>
-          Lägg till inkomst
-        </button>
-      </p>
-      {draft.incomes === null && g.expectedIncomeMinor > 0 && <small>Förifylld med förväntad inkomst: medianen av lön och föräldrapenning de tre senaste månaderna.</small>}
-
-      <h2>Utgifter</h2>
-      {rows.length === 0 ? (
-        <p>Det finns ingen historik att ta förslag ur än. Lägg till beloppen när du har några transaktioner.</p>
-      ) : (
-        <ul aria-label="Utgifter" className="guideline-list">
-          {rows.map((c, i) => {
-            const progress = planProgress(rowAmounts[i]?.minor ?? 0, c.actualMinor);
-            const planned = rowAmounts[i]?.minor ?? 0;
-            const near = !progress.over && progress.percent !== null && progress.percent >= 90;
-            return (
-            <li key={c.categoryId} className={`budget-line${progress.over ? " over" : near ? " near" : ""}`}>
-              <div className="tx-main">
-                <span className="tx-name">
-                  <CategoryDot categoryId={c.categoryId} parentOf={MAIN} />
-                  {/* Raden leder till transaktionerna bakom utfallet, med underkategorier och uppdelningar. */}
-                  <Link to={`/transaktioner?period=${encodeURIComponent(g.period.key)}&kategori=${encodeURIComponent(c.categoryId)}`}>{nameOf(c.categoryId)}</Link>
-                </span>
-                {c.fixedMinor > 0 && <span className="budget-share">Fast</span>}
-              </div>
-              {planned > 0 && <progress className="budget-bar" aria-hidden="true" max={planned} value={Math.min(c.actualMinor, planned)} />}
-              <small className="budget-actual">
-                {`Utfall ${formatSek(c.actualMinor)}`}
-                {planned > 0 && ` · ${progress.over ? `över med ${formatSek(-progress.remainingMinor)}` : `kvar ${formatSek(progress.remainingMinor)}`}`}
-                {progress.percent !== null && ` · ${String(progress.percent)} %${progress.over ? " – över" : ""}`}
-                {planned === 0 && c.actualMinor > 0 && " · ingen budget"}
-              </small>
-              <small>
-                Förra perioden {formatSek(c.lastMinor)}
-                {c.fixedMinor > 0 && ` · varav fast ${formatSek(c.fixedMinor)}`}
-                {plan.rows[i]?.shareOfIncomePercent !== null && ` · ${String(plan.rows[i]?.shareOfIncomePercent)} % av inkomsten`}
-              </small>
+    <form className="ui-stack" aria-label="Planera budget" onSubmit={(e) => void saveAsBudget(e)}>
+      <Card title="Inkomst">
+        {incomes.length === 0 && <p className="ui-body">Lägg till en inkomst för att se vad som blir över.</p>}
+        {incomes.map((i) => (
+          <div key={i.id} className="ui-income-row">
+            <input
+              className="ui-input"
+              aria-label="Namn på inkomsten"
+              placeholder="Namn"
+              value={i.name}
+              onChange={(e) => {
+                setIncome(i.id, { name: e.target.value });
+              }}
+            />
+            <div className="ui-amount-input">
               <input
-                className="level-input"
+                aria-label={`Belopp för ${i.name === "" ? "inkomsten" : i.name} (kr)`}
                 inputMode="decimal"
-                aria-label={`Utgift för ${nameOf(c.categoryId)} (kr)`}
-                aria-invalid={rowAmounts[i]?.invalid === true}
-                value={textFor(c.categoryId, c.normalMinor)}
-                onChange={(e) => { update({ ...draft, edited: { ...draft.edited, [c.categoryId]: e.target.value } }); }}
+                placeholder="0"
+                aria-invalid={amountOf(i.text).invalid || undefined}
+                value={i.text}
+                onChange={(e) => {
+                  setIncome(i.id, { text: e.target.value });
+                }}
               />
-            </li>
-            );
-          })}
-        </ul>
-      )}
+              <span aria-hidden="true">kr</span>
+            </div>
+            <IconButton
+              label={`Ta bort ${i.name === "" ? "inkomsten" : i.name}`}
+              icon={Trash2}
+              onClick={() => {
+                update({ ...draft, incomes: incomes.filter((x) => x.id !== i.id) });
+              }}
+            />
+          </div>
+        ))}
+        <div>
+          <Button icon={Plus} onClick={addIncome}>
+            Lägg till inkomst
+          </Button>
+        </div>
+        {draft.incomes === null && g.expectedIncomeMinor > 0 && (
+          <p className="ui-caption">Förifylld med förväntad inkomst: medianen av lön och föräldrapenning de tre senaste månaderna.</p>
+        )}
+      </Card>
 
-      <label>
-        Sparande per månad (valfritt)
-        <input inputMode="decimal" placeholder="0" aria-invalid={savingAmount.invalid} value={draft.saving} onChange={(e) => { update({ ...draft, saving: e.target.value }); }} />
-      </label>
+      <Card title="Utgifter">
+        {rows.length === 0 ? (
+          <p className="ui-body">Det finns ingen historik att ta förslag ur än. Lägg till beloppen när du har några transaktioner.</p>
+        ) : (
+          <ul aria-label="Utgifter" className="ui-plan-list">
+            {rows.map((c, i) => {
+              const progress = planProgress(rowAmounts[i]?.minor ?? 0, c.actualMinor);
+              const planned = rowAmounts[i]?.minor ?? 0;
+              const near = !progress.over && progress.percent !== null && progress.percent >= 90;
+              return (
+                <li key={c.categoryId} className={`ui-plan-row${progress.over ? " ui-plan-over" : near ? " ui-plan-near" : ""}`}>
+                  <div className="ui-plan-head">
+                    <span className="ui-plan-name">
+                      <CategoryDot categoryId={c.categoryId} parentOf={MAIN} />
+                      {/* Raden leder till transaktionerna bakom utfallet, med underkategorier och uppdelningar. */}
+                      <Link to={`/transaktioner?period=${encodeURIComponent(g.period.key)}&kategori=${encodeURIComponent(c.categoryId)}`}>{nameOf(c.categoryId)}</Link>
+                    </span>
+                    {c.fixedMinor > 0 && <Chip>Fast</Chip>}
+                  </div>
+                  <p className="ui-row-detail ui-plan-actual">
+                    {`Utfall ${formatSek(c.actualMinor)}`}
+                    {planned > 0 && ` · ${progress.over ? `över med ${formatSek(-progress.remainingMinor)}` : `kvar ${formatSek(progress.remainingMinor)}`}`}
+                    {progress.percent !== null && ` · ${String(progress.percent)} %${progress.over ? " – över" : ""}`}
+                    {planned === 0 && c.actualMinor > 0 && " · ingen budget"}
+                  </p>
+                  <p className="ui-row-detail">
+                    Förra perioden {formatSek(c.lastMinor)}
+                    {c.fixedMinor > 0 && ` · varav fast ${formatSek(c.fixedMinor)}`}
+                    {plan.rows[i]?.shareOfIncomePercent !== null && ` · ${String(plan.rows[i]?.shareOfIncomePercent)} % av inkomsten`}
+                  </p>
+                  <div className="ui-amount-input">
+                    <input
+                      inputMode="decimal"
+                      aria-label={`Utgift för ${nameOf(c.categoryId)} (kr)`}
+                      aria-invalid={rowAmounts[i]?.invalid === true}
+                      value={textFor(c.categoryId, c.normalMinor)}
+                      onChange={(e) => {
+                        update({ ...draft, edited: { ...draft.edited, [c.categoryId]: e.target.value } });
+                      }}
+                    />
+                    <span aria-hidden="true">kr</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
 
-      <section aria-label="Summering" className="plan-summary">
-        <dl className="stats">
-          <div>
-            <dt>Inkomst</dt>
-            <dd>{formatSek(plan.incomeMinor)}</dd>
+      <Card>
+        <div className="ui-field">
+          <label className="ui-label" htmlFor="plan-saving">
+            Sparande per månad (valfritt)
+          </label>
+          <div className="ui-amount-input">
+            <input id="plan-saving" inputMode="decimal" placeholder="0" aria-invalid={savingAmount.invalid} value={draft.saving} onChange={(e) => { update({ ...draft, saving: e.target.value }); }} />
+            <span aria-hidden="true">kr</span>
           </div>
-          <div>
-            <dt>Utgifter</dt>
-            <dd>{formatSek(plan.expensesMinor)}</dd>
-          </div>
-          <div>
-            <dt>Sparande</dt>
-            <dd>{formatSek(plan.savingMinor)}</dd>
-          </div>
-          <div className={plan.deficit ? "deficit" : ""}>
-            <dt>{plan.deficit ? "Underskott" : "Blir över"}</dt>
-            <dd>{formatSek(Math.abs(plan.leftoverMinor))}</dd>
-          </div>
-        </dl>
+        </div>
+      </Card>
+
+      <Card title="Summering">
+        <List>
+          <ListRow label="Inkomst" value={formatSek(plan.incomeMinor)} />
+          <ListRow label="Utgifter" value={formatSek(plan.expensesMinor)} />
+          <ListRow label="Sparande" value={formatSek(plan.savingMinor)} />
+          <ListRow label={plan.deficit ? "Underskott" : "Blir över"} value={<span className={plan.deficit ? "ui-over" : undefined}>{formatSek(Math.abs(plan.leftoverMinor))}</span>} />
+        </List>
         {plan.deficit && (
-          <p role="note">
+          <p role="note" className="ui-over">
             Utgifterna och sparandet är {formatSek(-plan.leftoverMinor)} mer än inkomsten.
           </p>
         )}
-      </section>
+      </Card>
 
-      <fieldset className="choices months">
-        <legend>Engångsperioder</legend>
-        <small>Markera perioder som inte var normala, till exempel en renovering. De räknas inte i förslagen.</small>
+      <Card title="Engångsperioder">
+        <p className="ui-caption">Markera perioder som inte var normala, till exempel en renovering. De räknas inte i förslagen.</p>
         {history.map((key) => (
-          <label key={key}>
-            <input type="checkbox" disabled={busy} checked={g.oneOffPeriods.includes(key)} onChange={() => void toggleOneOff(key)} />
+          <Switch key={key} checked={g.oneOffPeriods.includes(key)} disabled={busy} onChange={() => void toggleOneOff(key)}>
             {monthName(key)}
-          </label>
+          </Switch>
         ))}
-      </fieldset>
+      </Card>
 
-      {confirm !== null && (
-        <section className="card" role="region" aria-label="Ersätt budgeten">
-          <p>Perioden har redan en budget med {String(confirm)} kategorier. Den ersätts av planen. Utfallet och transaktionerna ändras inte.</p>
-          <p className="actions">
-            <button type="button" className="primary" disabled={busy} onClick={() => void write()}>
-              Ersätt budgeten
-            </button>
-            <button type="button" onClick={() => { setConfirm(null); }}>
+      <Dialog
+        open={confirm !== null}
+        title="Ersätt budgeten?"
+        onClose={() => {
+          setConfirm(null);
+        }}
+        actions={
+          <>
+            <Button variant="quiet" onClick={() => { setConfirm(null); }}>
               Avbryt
-            </button>
-          </p>
-        </section>
-      )}
+            </Button>
+            <Button variant="primary" busy={busy} onClick={() => void write()}>
+              Ersätt budgeten
+            </Button>
+          </>
+        }
+      >
+        <p>Perioden har redan en budget med {String(confirm ?? 0)} kategorier. Den ersätts av planen. Utfallet och transaktionerna ändras inte.</p>
+      </Dialog>
 
       {message && <p role="alert">{message}</p>}
-      <p className="actions">
-        <button type="submit" className="primary" disabled={busy}>
+      <div className="ui-actions">
+        <Button type="submit" variant="primary" busy={busy}>
           Spara som budget för perioden
-        </button>
-        <button type="button" onClick={reset}>
-          Återställ förslaget
-        </button>
-      </p>
+        </Button>
+        <Button onClick={reset}>Återställ förslaget</Button>
+      </div>
     </form>
   );
 }
@@ -303,10 +338,12 @@ export function PlannerView() {
   const toast = useToast();
   return (
     <main>
-      <h1>Budget</h1>
+      <div className="page-header">
+        <h1>Budget</h1>
+      </div>
       <PeriodNav period={guidelines?.period ?? null} onGo={(months) => { if (guidelines) setKey(shiftPeriodKey(guidelines.period.key, months)); }} />
       <AccountFilter choices={accounts} selected={accountIds} onChange={setAccountIds} />
-      {state.kind === "loading" && <p>Hämtar…</p>}
+      {state.kind === "loading" && <Skeleton lines={4} />}
       {state.kind === "error" && <p role="alert">Det gick inte att hämta underlaget till planen. Försök igen om en stund.</p>}
       {budget && budget.groups.length > 0 && <BudgetChart key={budget.period.key} budget={budget} categories={categories} />}
       {guidelines && (
@@ -324,12 +361,12 @@ export function PlannerView() {
         />
       )}
       {guidelines && budget && budget.uncategorizedMinor > 0 && (
-        <p>
+        <p className="ui-body">
           <Link to={`/transaktioner?period=${encodeURIComponent(budget.period.key)}&okategoriserade=1`}>Okategoriserade utgifter</Link>: {formatSek(budget.uncategorizedMinor)}
         </p>
       )}
       {guidelines && budget && budget.excludedInternalMinor > 0 && (
-        <p className="note" role="note">
+        <p className="ui-caption" role="note">
           Överföringar mellan dina egna konton och kortfakturor ({formatSek(budget.excludedInternalMinor)}) räknas inte som utgifter.
         </p>
       )}

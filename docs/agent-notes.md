@@ -163,6 +163,14 @@ pnpm --filter @kronkoll/<paket> test:coverage
 - Vyn Insikter är borttagen (PR 4). `startHistory` skickar en gammal `/insikter`-länk till Översikt. `GET /api/insights` finns kvar
   (med kontofilter) och delar `computeInsights` med översikten, men ingen vy använder den längre.
 
+## Budget (#256, KK-66)
+
+- Överst i Budget ligger `planner/BudgetChart.tsx`: ring (`DonutChart`) och en stapel per huvudkategori med Plan | Utfall. Raderna är länkar till
+  Transaktioner filtrerade på kategorin. Den preliminära delen kommer som `pending_minor` per kategori från `/api/budgets/{period}` och är en del av
+  `actual_minor`. Planeringsformuläret under (`PlannerView.tsx`) har fortfarande sina egna utfallsrader, eftersom de följer det som står i fältet.
+- Bekräftelser i Budget (Ersätt, Ta bort) är `Dialog` och engångsperioderna `Switch`. När dialogen står uppe finns knappen bakom den kvar i jsdom, så
+  tester söker inom dialogen. Toasten läses med `.ui-toasts`, eftersom Skeleton också har `role="status"` medan vyn laddas om efter sparande.
+
 ## Kända konton (#249, KK-54)
 
 - Byggt som lån (#257): `known_accounts` (namn, matchningstexter som JSON, kategori) och `transactions.known_account_id`/`known_account_source`
