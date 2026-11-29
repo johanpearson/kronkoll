@@ -211,6 +211,28 @@ test("planera en budget från förväntad inkomst, se vad som blir över och spa
   await expect(page.getByRole("list", { name: "Utgifter" }).getByRole("listitem").filter({ hasText: "Mat" })).toContainText("104 % – över");
 });
 
+test("diagrammet i Budget visar utfallet utan budget och byter mellan plan och utfall med en (KK-66)", async ({ page }) => {
+  await useFakeApi(page);
+  await page.goto("/budget");
+  const main = page.getByRole("main");
+  // Utan budget: Plan är avstängd och det står i text.
+  await expect(main.getByRole("radio", { name: "Plan" })).toBeDisabled();
+  await expect(main.getByText("Ingen budget för perioden")).toBeVisible();
+  await expect(main.getByRole("img", { name: "Utfallet per huvudkategori" })).toBeVisible();
+  // Den preliminära delen av Mat står i siffrorna (KK-66-C).
+  const rows = main.getByRole("list", { name: "Budget per kategori" }).getByRole("listitem");
+  await expect(rows.filter({ hasText: "Mat" })).toContainText("varav preliminärt 412,50 kr");
+
+  await main.getByRole("button", { name: "Spara som budget för perioden" }).click();
+  await expect(page.getByRole("status")).toHaveText("Budgeten för perioden är sparad.");
+  await expect(main.getByRole("radio", { name: "Plan" })).toBeEnabled();
+  await main.getByRole("radio", { name: "Plan" }).click();
+  await expect(main.getByRole("img", { name: "Budgeten per huvudkategori" })).toBeVisible();
+  // Ett tryck på en kategori öppnar dess transaktioner (KK-66-D).
+  await rows.filter({ hasText: "Mat" }).getByRole("link").click();
+  await expect(page).toHaveURL(/\/transaktioner\?period=2026-11&kategori=mat/u);
+});
+
 test("exportera budgeten som Excel och som PDF (V-e2e-export, KK-43)", async ({ page }) => {
   await useFakeApi(page);
   await page.goto("/budget");

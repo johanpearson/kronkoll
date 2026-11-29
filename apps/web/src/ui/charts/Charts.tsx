@@ -2,7 +2,8 @@
 // fungerar med den strikta CSP:n. Varje diagram är en bild med namn för skärmläsare och har en dold
 // lista med värdena, eftersom en bild inte går att läsa siffra för siffra.
 import { formatSek } from "@kronkoll/domain";
-import { barRects, linePoints, ringOffset } from "./geometry.ts";
+import type { ReactNode } from "react";
+import { barRects, donutSegments, linePoints, ringOffset } from "./geometry.ts";
 import { chartTiming, useReveal } from "./reveal.ts";
 
 interface Point {
@@ -72,6 +73,56 @@ export function RingChart(props: { label: string; valueMinor: number; totalMinor
           {props.center}
         </span>
       )}
+    </figure>
+  );
+}
+
+export interface DonutPart {
+  readonly label: string;
+  readonly valueMinor: number;
+  /** Kategorifärgens namn, t.ex. "green" (klassen cat-green sätter färgen). */
+  readonly color: string;
+}
+
+/** Mellanrummet mellan segmenten, i samma enhet som omkretsen. */
+const DONUT_GAP = 2;
+
+/**
+ * En ring i flera färger, ett segment per del i förhållande till summan, t.ex. budgeten per kategori. Mitten kan ha text.
+ * Segmenten ritas i sitt slutläge och växer fram vid första visningen. Siffrorna finns också som dold lista.
+ */
+export function DonutChart(props: { label: string; parts: readonly DonutPart[]; center?: ReactNode }) {
+  const ref = useReveal<SVGSVGElement>((svg) => {
+    svg.querySelectorAll<SVGCircleElement>(".ui-donut-segment").forEach((circle, i) => {
+      const length = circle.getAttribute("data-length") ?? "0";
+      circle.animate([{ strokeDasharray: `0 ${String(C)}` }, { strokeDasharray: `${length} ${String(C)}` }], chartTiming(i * 40));
+    });
+  });
+  const shown = props.parts.filter((p) => p.valueMinor > 0);
+  const segments = donutSegments(
+    shown.map((p) => p.valueMinor),
+    C,
+    DONUT_GAP,
+  );
+  return (
+    <figure className="ui-chart ui-donut">
+      <svg ref={ref} viewBox="0 0 120 120" role="img" aria-label={props.label}>
+        <circle className="ui-ring-track" cx={60} cy={60} r={R} />
+        {segments.map((s, i) => (
+          <circle
+            key={shown[i]?.label ?? i}
+            className={`ui-donut-segment cat-${shown[i]?.color ?? "grey"}`}
+            cx={60}
+            cy={60}
+            r={R}
+            data-length={s.length}
+            strokeDasharray={`${String(s.length)} ${String(C)}`}
+            strokeDashoffset={s.offset}
+          />
+        ))}
+      </svg>
+      {props.center !== undefined && <span className="ui-donut-center">{props.center}</span>}
+      <Values label={props.label} points={shown.map((p) => ({ label: p.label, valueMinor: p.valueMinor }))} />
     </figure>
   );
 }

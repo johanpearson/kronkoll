@@ -27,6 +27,35 @@ export function ringOffset(value: number, total: number, circumference: number):
   return round(circumference * (1 - share));
 }
 
+export interface DonutSegment {
+  /** Hur långt streckets synliga del är, i samma enhet som omkretsen. */
+  readonly length: number;
+  /** Var segmentet börjar längs omkretsen, så att en negativ offset flyttar det framåt. */
+  readonly offset: number;
+}
+
+/**
+ * Segmenten i en ring: lika långa som deras andel av summan, med ett litet mellanrum emellan. Negativa värden och nollor
+ * får inget segment. Ger inga segment alls när summan är noll.
+ */
+export function donutSegments(values: readonly number[], circumference: number, gap: number): DonutSegment[] {
+  const parts = values.map((v) => Math.max(v, 0));
+  const total = parts.reduce((sum, v) => sum + v, 0);
+  if (total <= 0) return [];
+  const visible = parts.filter((v) => v > 0).length;
+  // Med bara ett segment behövs inget mellanrum.
+  const space = visible > 1 ? gap : 0;
+  let start = 0;
+  const result: DonutSegment[] = [];
+  for (const part of parts) {
+    if (part <= 0) continue;
+    const share = (part / total) * circumference;
+    result.push({ length: round(Math.max(share - space, 0)), offset: start === 0 ? 0 : round(-start) });
+    start += share;
+  }
+  return result;
+}
+
 /** Punkterna till en <polyline>: jämnt över bredden, och y vänt så att större värden står högre. */
 export function linePoints(values: readonly number[], box: { width: number; height: number }): string {
   const min = Math.min(...values);

@@ -1,6 +1,30 @@
 // Geometrin i diagrammen (KK-65-B, KK-66): ren matematik från belopp till SVG, utan DOM.
 import { describe, expect, it } from "vitest";
-import { barRects, linePoints, ringOffset } from "./geometry.ts";
+import { barRects, donutSegments, linePoints, ringOffset } from "./geometry.ts";
+
+describe("donutSegments", () => {
+  it("ger varje värde en del av omkretsen i förhållande till summan, med mellanrum, och börjar där förra slutade", () => {
+    expect(donutSegments([50, 30, 20], 100, 2)).toEqual([
+      { length: 48, offset: 0 },
+      { length: 28, offset: -50 },
+      { length: 18, offset: -80 },
+    ]);
+  });
+
+  it("hoppar över nollor och negativa värden, och ett ensamt segment får hela omkretsen utan mellanrum", () => {
+    expect(donutSegments([0, 40, -5], 100, 3)).toEqual([{ length: 100, offset: 0 }]);
+    expect(donutSegments([30, 0, 70], 100, 0)).toEqual([
+      { length: 30, offset: 0 },
+      { length: 70, offset: -30 },
+    ]);
+  });
+
+  it("ger inga segment när summan är noll, och aldrig ett negativt streck", () => {
+    expect(donutSegments([0, 0], 100, 2)).toEqual([]);
+    expect(donutSegments([], 100, 2)).toEqual([]);
+    expect(donutSegments([1, 99], 100, 5)[0]?.length).toBe(0);
+  });
+});
 
 describe("barRects", () => {
   it("delar bredden lika, med mellanrum, och skalar mot det största värdet", () => {

@@ -19,6 +19,29 @@ function setup(value: "month" | "year" | "all" = "month") {
   return onChange;
 }
 
+describe("SegmentedControl: avstängda alternativ (KK-66-E)", () => {
+  it("går inte att välja, och piltangenterna hoppar över dem", () => {
+    const onChange = vi.fn();
+    render(
+      <SegmentedControl
+        label="Visa"
+        options={[
+          { value: "plan", label: "Plan", disabled: true },
+          { value: "actual", label: "Utfall" },
+        ]}
+        value="actual"
+        onChange={onChange}
+      />,
+    );
+    const [plan, actual] = screen.getAllByRole<HTMLButtonElement>("radio");
+    expect(plan?.disabled).toBe(true);
+    fireEvent.click(plan as HTMLButtonElement);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(actual as HTMLButtonElement, { key: "ArrowLeft" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
 describe("SegmentedControl (KK-65-A)", () => {
   it("är en grupp radioknappar där det valda är markerat och går att nå med tab", () => {
     setup("year");

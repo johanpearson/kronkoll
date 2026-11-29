@@ -6,7 +6,7 @@ const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -
 
 export function SegmentedControl<T extends string>(props: {
   label: string;
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; disabled?: boolean }[];
   value: T;
   onChange: (value: T) => void;
 }) {
@@ -16,9 +16,14 @@ export function SegmentedControl<T extends string>(props: {
     if (step === undefined) return;
     event.preventDefault();
     const current = options.findIndex((o) => o.value === props.value);
-    const next = (current + step + options.length) % options.length;
+    // Hoppar över alternativ som är avstängda.
+    let next = current;
+    for (let i = 0; i < options.length; i++) {
+      next = (next + step + options.length) % options.length;
+      if (options[next]?.disabled !== true) break;
+    }
     const option = options[next];
-    if (!option) return;
+    if (!option || option.disabled === true || option.value === props.value) return;
     props.onChange(option.value);
     event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role=radio]")[next]?.focus();
   };
@@ -33,6 +38,7 @@ export function SegmentedControl<T extends string>(props: {
             role="radio"
             aria-checked={checked}
             tabIndex={checked ? 0 : -1}
+            disabled={option.disabled}
             onClick={() => {
               props.onChange(option.value);
             }}

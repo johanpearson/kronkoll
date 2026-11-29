@@ -951,3 +951,98 @@ ul.loan-preview-list {
   font-size: var(--text-small);
   font-weight: var(--weight-semibold);
 }
+
+/* Ring i flera färger (KK-66-A): ett segment per kategori i kategorifärgen. */
+.ui-donut {
+  position: relative;
+  width: 180px;
+  margin-inline: auto;
+}
+
+.ui-donut svg {
+  transform: rotate(-90deg);
+}
+
+.ui-donut circle {
+  fill: none;
+  stroke-width: 14;
+}
+
+.ui-donut-segment {
+  stroke: var(--cat);
+}
+
+.ui-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-6);
+  text-align: center;
+}
+
+/* Budget per kategori (KK-66-B): en rad som är en länk, med en stapel som fylls till utfallet mot planen. */
+.ui-budget-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-budget-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: var(--tap);
+  padding: var(--space-2) 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.ui-budget-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--heading);
+  font-weight: var(--weight-medium);
+}
+
+.ui-meter {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+}
+
+.ui-meter-fill {
+  height: 100%;
+  background: var(--primary);
+  transform-origin: left;
+}
+
+/* Den preliminära delen är samma färg men randig, så att den skiljs åt utan att färgen är det enda. */
+.ui-meter-pending {
+  background: repeating-linear-gradient(135deg, var(--primary) 0 3px, transparent 3px 6px);
+}
+
+.ui-meter-over .ui-meter-fill {
+  background: var(--danger);
+}
+
+.ui-meter-over .ui-meter-pending {
+  background: repeating-linear-gradient(135deg, var(--danger) 0 3px, transparent 3px 6px);
+}
+
+.ui-over {
+  color: var(--danger);
+  font-weight: var(--weight-semibold);
+}
+
+.ui-donut-total {
+  font-size: var(--text-lg);
+}
