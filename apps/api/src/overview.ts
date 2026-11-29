@@ -15,11 +15,14 @@ import {
   recentPeriods,
   todayInStockholm,
   accountBalances,
+  balanceHistory,
+  spendingByMainCategory,
   totalBalance,
   totalBalances,
   trend,
   type BudgetPeriod,
   type BufferTotals,
+  type OverviewCardId,
 } from "@kronkoll/domain";
 import type { SyncDeps } from "./sync.ts";
 
@@ -36,6 +39,8 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
   const key = new URL(request.url).searchParams.get("period") ?? "current";
   try {
     const { budgetPeriodStartDay: startDay, overviewCards } = await settingsRepository(env.DB).get();
+    // Bara det som kort som visas behöver räknas (KK-61-D).
+    const shows = (id: OverviewCardId) => overviewCards.some((c) => c.id === id && c.visible);
     let period: BudgetPeriod;
     try {
       period = key === "current" ? currentBudgetPeriod(sync.clock, startDay) : budgetPeriodForKey(key, startDay);
@@ -47,12 +52,13 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
     const budget = budgetRepository(env.DB);
     const overview = overviewRepository(env.DB);
     // Alla tolv perioders transaktioner i en hämtning, och domänen delar upp dem per period.
-    const [{ transactions, splits }, lines, categories, accounts, allConnections] = await Promise.all([
+    const [{ transactions, splits }, lines, categories, accounts, allConnections, flows] = await Promise.all([
       budget.actuals({ key: period.key, start: firstStart, end: period.end }),
       budget.lines(period.key),
       categoryRepository(env.DB).list(),
       overview.accounts(),
       overview.connections(),
+      shows("balance-history") ? overview.dailyFlow(firstStart) : Promise.resolve([]),
     ]);
     const input = { transactions, splits, categories };
     const totals = periodTotals({ ...input, period });
@@ -82,6 +88,11 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
         over: left.over,
         last_sync_at: syncs.at(-1) ?? null,
         // Kortet Buffert (KK-55-A): insatt, uttaget och antal uttag i perioden, och samma för de 12 senaste.
+        // Utgifter per huvudkategori (KK-61-B kort 2) och saldot för varje period räknat bakåt (kort 3). Utelämnas när kortet är av.
+        ...(shows("categories") ? { spending_by_category: spendingByMainCategory({ ...input, period }).map((c) => ({ category_id: c.categoryId, amount_minor: c.amountMinor })) } : {}),
+        ...(shows("balance-history")
+          ? { balance_history: balanceHistory(balances.bookedMinor, flows, periods, today).map((b) => ({ period: b.period, balance_minor: b.balanceMinor })) }
+          : {}),
         buffer: { ...bufferJson(bufferTotals(transactions, period)), trend: bufferTrend(transactions, periods).map(bufferJson) },
         // Uteslutna konton listas inte, så listan summerar till saldot (KK-38-A, KK-53-D). Rollen visar bufferten för sig.
         accounts: accounts.filter((a) => a.included).map((a) => {

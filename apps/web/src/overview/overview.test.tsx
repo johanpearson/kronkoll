@@ -52,6 +52,14 @@ function api(responses: { overview?: () => [number, unknown]; sync?: [number, un
       calls.push({ method: init?.method ?? "GET", path: url.pathname, csrf: new Headers(init?.headers).get("x-kronkoll"), ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) as unknown } : {}) });
       const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status }));
       if (url.pathname === "/api/overview") return json(...(responses.overview?.() ?? [200, overview()]));
+      if (url.pathname === "/api/categories") {
+        return json(200, {
+          items: [
+            { id: "mat", parent_id: null, name: "Mat", kind: "expense", archived: false },
+            { id: "boende", parent_id: null, name: "Boende", kind: "expense", archived: false },
+          ],
+        });
+      }
       if (url.pathname === "/api/settings" && init?.method === "PATCH") return json(...(responses.settings ?? [200, {}]));
       if (url.pathname === "/api/sync" && init?.method === "POST") return json(...(responses.sync ?? [202, { status: "started", started_at: STARTED }]));
       if (url.pathname === "/api/sync") return json(...(responses.progress?.() ?? [200, { started: 1, running: 0, done: true }]));
@@ -282,9 +290,9 @@ describe("kort som kan döljas och flyttas (KK-61-A)", () => {
     const sheet = screen.getByRole("dialog");
     expect(within(sheet).getByRole<HTMLButtonElement>("button", { name: "Flytta Kvar att spendera upp" }).disabled).toBe(true);
     expect(within(sheet).getByRole<HTMLButtonElement>("button", { name: "Flytta Trend in och ut ned" }).disabled).toBe(true);
-    fireEvent.click(within(sheet).getByRole("button", { name: "Flytta Trend in och ut upp" }));
+    for (let i = 0; i < 3; i++) fireEvent.click(within(sheet).getByRole("button", { name: "Flytta Trend in och ut upp" }));
     await settle();
-    const ids = (calls.find((c) => c.method === "PATCH")?.body as { overview_cards: { id: string }[] }).overview_cards.map((c) => c.id);
+    const ids = (calls.filter((c) => c.method === "PATCH").at(-1)?.body as { overview_cards: { id: string }[] }).overview_cards.map((c) => c.id);
     // Går förbi korten som inte är byggda än.
     expect(ids.indexOf("trend")).toBeLessThan(ids.indexOf("left"));
     expect(headings().filter((h) => h === "Trend in och ut" || h === "Kvar att spendera")).toEqual(["Trend in och ut", "Kvar att spendera"]);
@@ -295,7 +303,7 @@ describe("kort som kan döljas och flyttas (KK-61-A)", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Anpassa" }));
     const rows = within(screen.getByRole("list", { name: "Kort" })).getAllByRole("listitem");
-    fireEvent.dragStart(rows[1] as HTMLElement);
+    fireEvent.dragStart(rows[3] as HTMLElement);
     fireEvent.drop(rows[0] as HTMLElement);
     fireEvent.dragOver(rows[0] as HTMLElement);
     await settle();
@@ -319,5 +327,79 @@ describe("kort som kan döljas och flyttas (KK-61-A)", () => {
     await settle();
     expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toBe("Det gick inte att spara. Försök igen.");
     expect(within(screen.getByRole("dialog")).getByRole("switch", { name: "Kvar att spendera" }).getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+describe("kort: utgifter per kategori och saldo över tid (KK-61-B)", () => {
+  const cards = [card("categories"), card("balance-history")];
+  const spending = [
+    { category_id: "mat", amount_minor: 600000 },
+    { category_id: "boende", amount_minor: 300000 },
+    { category_id: null, amount_minor: 100000 },
+  ];
+
+  it("visar utgifter per kategori som rader med andel och belopp, och ett tryck öppnar Transaktioner filtrerad på kategorin", async () => {
+    api({ overview: () => [200, overview({ cards, spending_by_category: spending })] });
+    await open();
+    await settle();
+    const rows = within(screen.getByRole("list", { name: "Utgifter per kategori" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent.replace(/\s/gu, " "))).toEqual([
+      `Mat60 %${formatSek(600000)}`.replace(/\s/gu, " "),
+      `Boende30 %${formatSek(300000)}`.replace(/\s/gu, " "),
+      `Okategoriserat10 %${formatSek(100000)}`.replace(/\s/gu, " "),
+    ]);
+    expect(within(rows[0] as HTMLElement).getByRole("link").getAttribute("href")).toBe("/transaktioner?kategori=mat");
+    expect(within(rows[2] as HTMLElement).getByRole("link").getAttribute("href")).toBe("/transaktioner?okategoriserade=1");
+    // Diagrammet är bara en bild av samma rader.
+    expect(document.querySelector(".ui-share-bar")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("lägger kategorierna efter de sex största på en rad som inte går att trycka på", async () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({ category_id: `k${String(i)}`, amount_minor: 1000 * (8 - i) }));
+    api({ overview: () => [200, overview({ cards, spending_by_category: many })] });
+    await open();
+    const rows = within(screen.getByRole("list", { name: "Utgifter per kategori" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(7);
+    expect(rows[6]?.textContent).toContain("Övriga kategorier");
+    expect(within(rows[6] as HTMLElement).queryByRole("link")).toBeNull();
+    expect(rows[0]?.textContent).toContain("Kategori");
+  });
+
+  it("säger att det inte finns några utgifter när summan är noll", async () => {
+    api({ overview: () => [200, overview({ cards, spending_by_category: [] })] });
+    await open();
+    expect(text()).toContain("Inga utgifter den här perioden än.");
+  });
+
+  it("visar saldo över tid som linje med siffrorna som text och säger att det är uträknat", async () => {
+    const history = [
+      { period: "2026-09", balance_minor: 4000000 },
+      { period: "2026-10", balance_minor: 4500000 },
+      { period: "2026-11", balance_minor: 4831240 },
+    ];
+    api({ overview: () => [200, overview({ cards, balance_history: history })] });
+    await open();
+    expect(document.querySelector("polyline")?.getAttribute("points")).toBeTruthy();
+    expect(text()).toContain("Uträknat bakåt från dagens bokförda saldo");
+    expect(text()).toContain(`${formatSek(4000000)} i september 2026 till ${formatSek(4831240)} nu`);
+  });
+
+  it("visar inga kort som saknar underlag från API:t, och en tom historik säger det", async () => {
+    api({ overview: () => [200, overview({ cards })] });
+    await open();
+    expect(headings()).not.toContain("Utgifter per kategori");
+    expect(headings()).not.toContain("Saldo över tid");
+    cleanup();
+    api({ overview: () => [200, overview({ cards, balance_history: [] })] });
+    await open();
+    expect(text()).toContain("Saldot över tid saknas än.");
+  });
+
+  it("de nya korten finns i Anpassa", async () => {
+    api();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Anpassa" }));
+    const names = within(screen.getByRole("list", { name: "Kort" })).getAllByRole("switch").map((s) => s.textContent);
+    expect(names).toEqual(["Kvar att spendera", "Utgifter per kategori", "Saldo över tid", "Trend in och ut"]);
   });
 });

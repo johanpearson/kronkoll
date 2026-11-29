@@ -14,6 +14,6 @@ export const CARD_TITLES: Record<OverviewCardId, string> = {
 };
 
 /** Korten som webben kan rita. Fler läggs till här i takt med att de byggs. */
-export const BUILT_CARDS: ReadonlySet<OverviewCardId> = new Set<OverviewCardId>(["left", "trend"]);
+export const BUILT_CARDS: ReadonlySet<OverviewCardId> = new Set<OverviewCardId>(["left", "categories", "balance-history", "trend"]);
 
 export const readCards = (value: unknown): CardSetting[] => normalizeCardLayout(value);
