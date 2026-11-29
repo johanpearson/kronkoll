@@ -24,6 +24,8 @@ export interface EnableBankingOptions {
   readonly signer: JwtSigner;
   readonly fetch: typeof fetch;
   readonly baseUrl?: string;
+  /** Klockan, för att se om en preliminär rad ligger framåt i tiden. */
+  readonly now?: () => number;
 }
 
 const DESCRIPTION_MAX = 140;
@@ -69,7 +71,7 @@ function trustedIds(rows: ProviderTransaction[]): ProviderTransaction[] {
   return rows.map((row) => (row.providerTxId !== null && (seen.get(row.providerTxId) ?? 0) > 1 ? { ...row, providerTxId: null } : row));
 }
 
-function mapTransaction(raw: unknown): ProviderTransaction | null {
+function mapTransaction(raw: unknown, today: string): ProviderTransaction | null {
   if (!isObject(raw)) return bad();
   const status = raw.status === "BOOK" ? "booked" : raw.status === "PDNG" ? "pending" : null;
   if (status === null) return null; // t.ex. INFO: ingen riktig transaktion
@@ -78,12 +80,15 @@ function mapTransaction(raw: unknown): ProviderTransaction | null {
   if (raw.credit_debit_indicator !== "DBIT" && raw.credit_debit_indicator !== "CRDT") return bad();
   // Ett negativt belopp är alltid en dragning. Skandia skickar preliminära dragningar (PDNG) med minustecken
   // och CRDT, och utan tecknet blev t.ex. en preliminär hyresbetalning en inkomst.
-  const debit = raw.credit_debit_indicator === "DBIT" || signed < 0;
   const date = (key: string) => {
     const value = text(raw[key]);
     return value !== null && ISO_DATE.test(value) ? value : null;
   };
   const transactionDate = date("transaction_date") ?? date("booking_date") ?? date("value_date") ?? bad();
+  // En preliminär rad med datum framåt är en kommande betalning (hyra, e-faktura) som banken visar som kommande, även när den
+  // skickas med positivt belopp och CRDT. En inkomst annonseras inte i förväg, så den räknas som en dragning.
+  const upcomingPayment = status === "pending" && transactionDate > today;
+  const debit = raw.credit_debit_indicator === "DBIT" || signed < 0 || upcomingPayment;
   const party = debit ? raw.creditor : raw.debtor;
   const remittance = Array.isArray(raw.remittance_information) ? raw.remittance_information.filter((r) => typeof r === "string") : [];
   return {
@@ -150,8 +155,9 @@ export function createEnableBankingProvider(options: EnableBankingOptions): Bank
       if (query.continuationKey !== null) params.continuation_key = query.continuationKey;
       const body = await get(`/accounts/${segment(accountUid)}/transactions`, params);
       const rows = Array.isArray(body.transactions) ? body.transactions : bad();
+      const today = new Date((options.now ?? Date.now)()).toISOString().slice(0, 10);
       return {
-        transactions: trustedIds(rows.map(mapTransaction).filter((t): t is ProviderTransaction => t !== null)),
+        transactions: trustedIds(rows.map((row) => mapTransaction(row, today)).filter((t): t is ProviderTransaction => t !== null)),
         continuationKey: text(body.continuation_key),
       };
     },
