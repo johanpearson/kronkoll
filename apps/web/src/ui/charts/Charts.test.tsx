@@ -3,7 +3,7 @@
 // och de fylls från noll första gången de syns, utom vid minskad rörelse.
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BarChart, LineChart, RingChart } from "./Charts.tsx";
+import { BarChart, DonutChart, LineChart, RingChart } from "./Charts.tsx";
 import { CountUp } from "./CountUp.tsx";
 
 let observed: { callback: IntersectionObserverCallback; disconnect: ReturnType<typeof vi.fn> }[] = [];
@@ -95,6 +95,39 @@ describe("RingChart", () => {
   it("blir röd när målet är passerat", () => {
     render(<RingChart label="Mat" valueMinor={500_000} totalMinor={400_000} />);
     expect(screen.getByRole("img").querySelector(".ui-ring-value")?.getAttribute("class")).toBe("ui-ring-value ui-ring-over");
+  });
+});
+
+describe("DonutChart (KK-66-A)", () => {
+  const PARTS = [
+    { label: "Boende", valueMinor: 600_000, color: "blue" },
+    { label: "Mat", valueMinor: 300_000, color: "green" },
+    { label: "Tomt", valueMinor: 0, color: "grey" },
+  ];
+
+  it("ritar ett segment per del i dess färg, utan delar som är noll, och listar värdena för skärmläsare", () => {
+    render(<DonutChart label="Utfall" parts={PARTS} center={<span>9 000 kr</span>} />);
+    const chart = screen.getByRole("img", { name: "Utfall" });
+    const segments = [...chart.querySelectorAll(".ui-donut-segment")];
+    expect(segments.map((s) => s.getAttribute("class"))).toEqual(["ui-donut-segment cat-blue", "ui-donut-segment cat-green"]);
+    // Två tredjedelar och en tredjedel av omkretsen, minus mellanrummet.
+    const lengths = segments.map((s) => Number(s.getAttribute("data-length")));
+    expect(lengths[0]).toBeGreaterThan(lengths[1] ?? 0);
+    expect(screen.getByText("9 000 kr")).toBeDefined();
+    const values = screen.getAllByRole("listitem").map((li) => li.textContent.replace(/\s/gu, " "));
+    expect(values).toEqual(["Boende: 6 000,00 kr", "Mat: 3 000,00 kr"]);
+  });
+
+  it("växer fram från noll när den först syns, ett segment i taget", () => {
+    render(<DonutChart label="Utfall" parts={PARTS} />);
+    expect(animate).not.toHaveBeenCalled();
+    scrollIntoView();
+    expect(animate).toHaveBeenCalledTimes(2);
+  });
+
+  it("ritar bara bakgrunden när allt är noll", () => {
+    render(<DonutChart label="Tom" parts={[{ label: "Mat", valueMinor: 0, color: "green" }]} />);
+    expect(screen.getByRole("img", { name: "Tom" }).querySelectorAll(".ui-donut-segment")).toHaveLength(0);
   });
 });
 

@@ -17,6 +17,7 @@ import { CategoryDot } from "../category-color.tsx";
 import { useToast } from "../toast.tsx";
 import { fetchCategories, NO_CATEGORIES, type Categories } from "../transactions/categories.ts";
 import { shiftPeriodKey } from "../transactions/TransactionsView.tsx";
+import { BudgetChart } from "./BudgetChart.tsx";
 import { ExportSection } from "./ExportSection.tsx";
 import { clearDraft, loadDraft, saveDraft, type Draft, type IncomeRow } from "./planner-draft.ts";
 
@@ -307,6 +308,7 @@ export function PlannerView() {
       <AccountFilter choices={accounts} selected={accountIds} onChange={setAccountIds} />
       {state.kind === "loading" && <p>Hämtar…</p>}
       {state.kind === "error" && <p role="alert">Det gick inte att hämta underlaget till planen. Försök igen om en stund.</p>}
+      {budget && budget.groups.length > 0 && <BudgetChart key={budget.period.key} budget={budget} categories={categories} />}
       {guidelines && (
         <PlannerForm key={`${guidelines.period.key}-${String(reload)}-${accountIds.join(",")}`} guidelines={guidelines} budget={budget} categories={categories} accountIds={accountIds} onChanged={() => { setReload((n) => n + 1); }} />
       )}
