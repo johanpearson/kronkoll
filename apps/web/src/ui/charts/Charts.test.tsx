@@ -3,7 +3,7 @@
 // och de fylls från noll första gången de syns, utom vid minskad rörelse.
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BarChart, DonutChart, LineChart, RingChart } from "./Charts.tsx";
+import { BarChart, DonutChart, LineChart, RingChart, StackedBarChart } from "./Charts.tsx";
 import { CountUp } from "./CountUp.tsx";
 
 let observed: { callback: IntersectionObserverCallback; disconnect: ReturnType<typeof vi.fn> }[] = [];
@@ -95,6 +95,34 @@ describe("RingChart", () => {
   it("blir röd när målet är passerat", () => {
     render(<RingChart label="Mat" valueMinor={500_000} totalMinor={400_000} />);
     expect(screen.getByRole("img").querySelector(".ui-ring-value")?.getAttribute("class")).toBe("ui-ring-value ui-ring-over");
+  });
+});
+
+describe("StackedBarChart (KK-22-B)", () => {
+  const COLUMNS = [
+    { label: "SEP", parts: [{ label: "Lön", valueMinor: 300_000, color: "blue" }, { label: "Övrigt", valueMinor: 100_000, color: "gold" }] },
+    { label: "OKT", parts: [{ label: "Lön", valueMinor: 0, color: "blue" }, { label: "Övrigt", valueMinor: 0, color: "gold" }] },
+  ];
+
+  it("ritar delarna ovanpå varandra i sina färger, utan tomma delar, och listar dem som text", () => {
+    render(<StackedBarChart label="Netto per månad" columns={COLUMNS} />);
+    const chart = screen.getByRole("img", { name: "Netto per månad" });
+    expect([...chart.querySelectorAll("rect")].map((r) => r.getAttribute("class"))).toEqual(["cat-blue", "cat-gold"]);
+    const [salary, other] = [...chart.querySelectorAll("rect")];
+    // Lönen ligger under övrigt och tar tre fjärdedelar av höjden.
+    expect(Number(salary?.getAttribute("y"))).toBeGreaterThan(Number(other?.getAttribute("y")));
+    expect(Number(salary?.getAttribute("height")) / (Number(salary?.getAttribute("height")) + Number(other?.getAttribute("height")))).toBeCloseTo(0.75);
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent.replace(/\s/gu, " "))).toEqual(
+      expect.arrayContaining(["SEP: Lön 3 000,00 kr, Övrigt 1 000,00 kr", "OKT: ingen inkomst"]),
+    );
+  });
+
+  it("har en förklaring med namnen på delarna, och staplarna växer fram när de syns", () => {
+    const { container } = render(<StackedBarChart label="Netto per månad" columns={COLUMNS} />);
+    expect(container.querySelector(".ui-legend")?.textContent).toBe("LönÖvrigt");
+    expect(container.querySelector(".ui-chart-labels")?.textContent).toBe("SEPOKT");
+    scrollIntoView();
+    expect(animate).toHaveBeenCalledTimes(2);
   });
 });
 

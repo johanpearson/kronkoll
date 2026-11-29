@@ -67,28 +67,24 @@ describe("Inkomst: historik (#40, KK-22-B)", () => {
   it("visar ett staplat diagram, äldst till vänster, där den största månaden fyller höjden (KK-22-B)", async () => {
     api([200, { months: MONTHS }]);
     await open();
-    const chart = screen.getByRole("figure");
-    expect(chart.querySelector("figcaption")?.textContent).toBe("Netto per månadLön Föräldrapenning Övrigt");
-    expect(chart.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    const bars = [...chart.querySelectorAll("g")].map((g) => ({
-      label: g.querySelector("text")?.textContent,
-      heights: ["salary", "benefit", "other"].map((c) => Number(g.querySelector(`rect.${c}`)?.getAttribute("height")).toFixed(1)),
-    }));
-    expect(bars).toEqual([
-      { label: "SEP", heights: [(1120000 / 3403000 * 80).toFixed(1), (995000 / 3403000 * 80).toFixed(1), (78000 / 3403000 * 80).toFixed(1)] },
-      { label: "OKT", heights: [(3361000 / 3403000 * 80).toFixed(1), "0.0", (42000 / 3403000 * 80).toFixed(1)] },
-      { label: "NOV", heights: ["0.0", "0.0", "0.0"] },
-    ]);
-    const okt = chart.querySelectorAll("g")[1];
-    expect(Number(okt?.querySelector("rect.other")?.getAttribute("y"))).toBeCloseTo(0);
-    expect(chart.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 288 94");
-    expect(chart.querySelectorAll("g")[2]?.getAttribute("transform")).toBe("translate(264 0)");
+    const chart = screen.getByRole("img", { name: "Netto per månad" });
+    expect(document.querySelector(".ui-chart-labels")?.textContent).toBe("SEPOKTNOV");
+    expect(document.querySelector(".ui-legend")?.textContent).toBe("LönFöräldrapenningÖvrigt");
+    // Oktober är den högsta, så dess staplar fyller höjden: lön och övrigt ligger ovanpå varandra och november är tom.
+    const rects = [...chart.querySelectorAll("rect")];
+    const heights = rects.map((r) => Number(r.getAttribute("height")));
+    expect(rects.map((r) => r.getAttribute("class"))).toEqual(["cat-blue", "cat-green", "cat-gold", "cat-blue", "cat-gold"]);
+    const septemberTotal = (1120000 + 995000 + 78000) / 3403000;
+    expect(heights.slice(0, 3).reduce((a, b) => a + b, 0) / 120).toBeCloseTo(septemberTotal, 1);
+    expect(heights.slice(3).reduce((a, b) => a + b, 0)).toBeCloseTo(120, 0);
+    // Samma siffror som text för skärmläsare.
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent.replace(/\s/gu, " "))).toContain("NOV: ingen inkomst");
   });
 
   it("utan någon inkomst visas inget diagram, bara listan", async () => {
     api([200, { months: MONTHS.map((m) => ({ ...m, salary_minor: 0, parental_benefit_minor: 0, other_minor: -500 })) }]);
     await open();
-    expect(screen.queryByRole("figure")).toBeNull();
+    expect(screen.queryByRole("img", { name: "Netto per månad" })).toBeNull();
     expect(within(screen.getByRole("list", { name: "Inkomst per månad" })).getAllByRole("listitem")).toHaveLength(3);
   });
 });
@@ -115,13 +111,12 @@ describe("Inkomst: vad som räknas (KK-46)", () => {
     });
     const items = within(screen.getByRole("list", { name: "Inbetalningar Oktober 2026" })).getAllByRole("listitem");
     expect(items.map((i) => i.textContent)).toEqual([
-      `Påhittade Bygg AB${formatSek(3361000)}26 okt. 2026 · Lön (inlärd regel)`,
-      `<b>Swish</b> från Anna${formatSek(42000)}12 okt. 2026 · Inte klassad · Preliminär – väntar på bokföring`,
-      `Okänd avsändare${formatSek(100)}2 okt. 2026 · Övrigt (vald av dig)`,
+      `Påhittade Bygg AB26 okt. 2026 · Lön (inlärd regel)${formatSek(3361000)}`,
+      `<b>Swish</b> från Anna12 okt. 2026 · Inte klassadPreliminär – väntar på bokföring${formatSek(42000)}`,
+      `Okänd avsändare2 okt. 2026 · Övrigt (vald av dig)${formatSek(100)}`,
     ]);
-    // Banktexten är text, inte HTML (KK-30), och posten leder till transaktionen där typen kan ändras.
+    // Banktexten är text, inte HTML (KK-30).
     expect(items[1]?.querySelector("b")).toBeNull();
-    expect(within(items[0] as HTMLElement).getByRole("link").getAttribute("href")).toBe("/transaktioner/t2");
     fireEvent.click(within(october).getByRole("button", { name: "Dölj det som räknas i oktober 2026" }));
     expect(screen.queryByRole("list", { name: "Inbetalningar Oktober 2026" })).toBeNull();
   });
@@ -153,8 +148,9 @@ describe("Inkomst: vad som räknas (KK-46)", () => {
     await act(async () => {
       for (let i = 0; i < 4; i++) await Promise.resolve();
     });
-    expect(document.querySelectorAll(".income-items > li")).toHaveLength(1);
-    expect(document.querySelector(".income-items")?.textContent).toContain("Okänd avsändare");
+    const listed = within(screen.getByRole("list", { name: "Inbetalningar Oktober 2026" })).getAllByRole("listitem");
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.textContent).toContain("Okänd avsändare");
     cleanup();
     api([200, { months: MONTHS }], [200, {}]);
     await open();
@@ -163,5 +159,64 @@ describe("Inkomst: vad som räknas (KK-46)", () => {
       for (let i = 0; i < 4; i++) await Promise.resolve();
     });
     expect(screen.getByRole("alert")).toBeTruthy();
+  });
+});
+
+describe("Inkomst: var pengarna kom ifrån och ändra typ (KK-53, KK-54, #258)", () => {
+  const FROM = {
+    period: "2026-10",
+    items: [
+      { id: "k", date: "2026-10-05", amount_minor: 250000, counterparty: "", description: "Swish från P", income_type: "other", income_source: "learned", from_known_account: "Partnerns konto", from_excluded_account: null },
+      { id: "e", date: "2026-10-03", amount_minor: 777700, counterparty: "", description: "Överföring", income_type: null, income_source: "none", from_known_account: null, from_excluded_account: "Partnerns sparkonto" },
+    ],
+  };
+
+  async function openOctober() {
+    const october = within(screen.getByRole("list", { name: "Inkomst per månad" })).getAllByRole("listitem")[1] as HTMLElement;
+    fireEvent.click(within(october).getByRole("button", { name: "Visa det som räknas i oktober 2026" }));
+    await act(async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    });
+  }
+
+  it("märker en inbetalning från ett känt konto och från ett uteslutet konto, så att det framgår var pengarna kom ifrån", async () => {
+    api([200, { months: MONTHS }], [200, FROM]);
+    await open();
+    await openOctober();
+    const items = within(screen.getByRole("list", { name: "Inbetalningar Oktober 2026" })).getAllByRole("listitem");
+    const chips = (li: HTMLElement | undefined) => [...(li?.querySelectorAll(".ui-chip") ?? [])].map((c) => c.textContent);
+    expect(chips(items[0])).toEqual(["Från Partnerns konto"]);
+    expect(chips(items[1])).toEqual(["Från Partnerns sparkonto (uteslutet)"]);
+  });
+
+  it("ett tryck på en inbetalning öppnar ett ark där inkomsttypen ändras, och månaderna hämtas om", async () => {
+    const paths: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "https://app.test");
+        paths.push(`${init?.method ?? "GET"} ${url.pathname}`);
+        const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+        if (url.pathname === "/api/income") return json(200, { months: MONTHS });
+        if (url.pathname === "/api/income/2026-10") return json(200, FROM);
+        if (url.pathname === "/api/transactions/k") return json(200, { updated: 2 });
+        return json(200, { items: [] });
+      }),
+    );
+    await open();
+    await openOctober();
+    fireEvent.click(within(screen.getByRole("list", { name: "Inbetalningar Oktober 2026" })).getAllByRole("button")[0] as HTMLElement);
+    const sheet = screen.getByRole("dialog", { name: "Swish från P" });
+    expect(within(sheet).getByRole("link", { name: "Öppna transaktionen" }).getAttribute("href")).toBe("/transaktioner/k");
+    expect(within(sheet).getByRole<HTMLInputElement>("radio", { name: "Övrigt" }).checked).toBe(true);
+    const before = paths.filter((p) => p === "GET /api/income").length;
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("radio", { name: "Lön" }));
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    });
+    expect(paths).toContain("PATCH /api/transactions/k");
+    // Arket stängs och månaderna hämtas om.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(paths.filter((p) => p === "GET /api/income").length).toBe(before + 1);
   });
 });

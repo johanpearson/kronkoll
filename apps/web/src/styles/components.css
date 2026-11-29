@@ -119,17 +119,6 @@ button.small {
   color: var(--muted);
 }
 
-/* Perioderna i två kolumner, med förklaringen över båda. */
-.choices.months {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: var(--space-4);
-}
-
-.choices.months > legend,
-.choices.months > small {
-  grid-column: 1 / -1;
-}
-
 .choices input[type="radio"],
 .choices input[type="checkbox"] {
   flex: none;
@@ -448,30 +437,6 @@ main ul > li.tx.sub .tx-name {
 
 .legend .out::before {
   background: var(--info);
-}
-
-/* Inkomstdiagrammet (KK-22-B): lön, föräldrapenning och övrigt staplade. */
-.income-chart .legend {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.income-chart rect.salary,
-.legend .salary::before {
-  fill: var(--success);
-  background: var(--success);
-}
-
-.income-chart rect.benefit,
-.legend .benefit::before {
-  fill: var(--info);
-  background: var(--info);
-}
-
-.income-chart rect.other,
-.legend .other::before {
-  fill: var(--warning);
-  background: var(--warning);
 }
 
 .trend text {

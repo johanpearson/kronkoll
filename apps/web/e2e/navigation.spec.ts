@@ -26,7 +26,8 @@ test("bakåt från en undervy går till vyn den öppnades från (KK-62-B)", asyn
   await page.goto("/");
   await tab(page, "Inkomst").click();
   await page.getByRole("button", { name: "Visa det som räknas i oktober 2026" }).click();
-  await page.getByRole("list", { name: "Inbetalningar Oktober 2026" }).getByRole("listitem").first().getByRole("link").click();
+  await page.getByRole("list", { name: "Inbetalningar Oktober 2026" }).getByRole("listitem").first().getByRole("button").click();
+  await page.getByRole("dialog").getByRole("link", { name: "Öppna transaktionen" }).click();
   await expect(page).toHaveURL(/\/transaktioner\/lon1$/u);
   await page.goBack();
   await expect(page).toHaveURL(/\/inkomst$/u);
@@ -51,7 +52,8 @@ test("en flik öppnas där man senast var i den, och ett tryck till går till fl
   await page.goto("/");
   await tab(page, "Inkomst").click();
   await page.getByRole("button", { name: "Visa det som räknas i oktober 2026" }).click();
-  await page.getByRole("list", { name: "Inbetalningar Oktober 2026" }).getByRole("listitem").first().getByRole("link").click();
+  await page.getByRole("list", { name: "Inbetalningar Oktober 2026" }).getByRole("listitem").first().getByRole("button").click();
+  await page.getByRole("dialog").getByRole("link", { name: "Öppna transaktionen" }).click();
   await expect(page).toHaveURL(/\/transaktioner\/lon1$/u);
   await tab(page, "Budget").click();
   await expect(page).toHaveURL(/\/budget$/u);

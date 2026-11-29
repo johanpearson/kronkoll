@@ -3,7 +3,7 @@
 // lista med värdena, eftersom en bild inte går att läsa siffra för siffra.
 import { formatSek } from "@kronkoll/domain";
 import type { ReactNode } from "react";
-import { barRects, donutSegments, linePoints, ringOffset } from "./geometry.ts";
+import { barRects, donutSegments, linePoints, ringOffset, stackedRects } from "./geometry.ts";
 import { chartTiming, useReveal } from "./reveal.ts";
 
 interface Point {
@@ -48,6 +48,67 @@ export function BarChart(props: { label: string; bars: readonly Point[]; maxMino
         ))}
       </div>
       <Values label={props.label} points={props.bars} />
+    </figure>
+  );
+}
+
+export interface StackedPart {
+  readonly label: string;
+  readonly valueMinor: number;
+  /** Kategorifärgens namn (klassen cat-<namn> sätter färgen), samma för samma sorts del i alla kolumner. */
+  readonly color: string;
+}
+
+export interface StackedColumn {
+  readonly label: string;
+  /** Delarna nerifrån och upp. */
+  readonly parts: readonly StackedPart[];
+}
+
+/**
+ * Staplar där varje stapel är flera delar ovanpå varandra, t.ex. inkomst per månad uppdelad på lön, föräldrapenning och övrigt. Färgen
+ * är aldrig det enda som skiljer delarna åt: förklaringen under diagrammet och den dolda listan har namnen. Staplarna växer fram från
+ * botten första gången de syns.
+ */
+export function StackedBarChart(props: { label: string; columns: readonly StackedColumn[] }) {
+  const ref = useReveal<SVGSVGElement>((svg) => {
+    svg.querySelectorAll("rect").forEach((rect, i) => {
+      rect.animate([{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }], chartTiming(i * 12));
+    });
+  });
+  const rects = stackedRects(
+    props.columns.map((c) => c.parts.map((p) => p.valueMinor)),
+    { width: W, height: H, gap: 6 },
+  );
+  const legend = [...new Map(props.columns.flatMap((c) => c.parts).map((p) => [p.label, p.color])).entries()];
+  return (
+    <figure className="ui-chart">
+      <svg ref={ref} className="ui-bars ui-stacked" viewBox={`0 0 ${String(W)} ${String(H)}`} role="img" aria-label={props.label}>
+        {props.columns.map((column, i) =>
+          column.parts.map((part, j) => {
+            const r = rects[i]?.[j];
+            return r === undefined || r.height === 0 ? null : <rect key={`${column.label}-${part.label}`} className={`cat-${part.color}`} x={r.x} y={r.y} width={r.width} height={r.height} />;
+          }),
+        )}
+      </svg>
+      <div className="ui-chart-labels" aria-hidden="true">
+        {props.columns.map((c) => (
+          <span key={c.label}>{c.label}</span>
+        ))}
+      </div>
+      <ul className="ui-legend" aria-hidden="true">
+        {legend.map(([label, color]) => (
+          <li key={label}>
+            <span className={`cat-dot cat-${color}`} />
+            {label}
+          </li>
+        ))}
+      </ul>
+      <ul className="ui-visually-hidden" aria-label={props.label}>
+        {props.columns.map((c) => (
+          <li key={c.label}>{`${c.label}: ${c.parts.filter((p) => p.valueMinor !== 0).map((p) => `${p.label} ${formatSek(p.valueMinor)}`).join(", ") || "ingen inkomst"}`}</li>
+        ))}
+      </ul>
     </figure>
   );
 }
