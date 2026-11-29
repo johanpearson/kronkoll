@@ -47,6 +47,13 @@ describe("startHistory: stegen bakåt när appen öppnas (KK-62-G)", () => {
     expect(stack()).toEqual(["/"]);
   });
 
+  it("en gammal länk till Insikter öppnar Översikt med ett enda steg (KK-61-D)", () => {
+    window.history.replaceState(null, "", "/insikter");
+    startHistory();
+    expect(window.location.pathname).toBe("/");
+    expect(stack()).toEqual(["/"]);
+  });
+
   it("behåller frågan i adressen", () => {
     window.history.replaceState(null, "", "/transaktioner?period=2026-11");
     startHistory();

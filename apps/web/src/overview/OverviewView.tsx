@@ -449,9 +449,6 @@ export function OverviewView() {
         </Button>
       </p>
       <Customize open={customizing} cards={cards} error={saveFailed} onChange={(next) => { saveCards(next, cards); }} onClose={() => { setCustomizing(false); }} />
-      <p>
-        <Link to="/insikter">Insikter: avvikelser, återkommande dragningar och största utgifter</Link>
-      </p>
     </main>
   );
 }

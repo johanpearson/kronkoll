@@ -9,7 +9,7 @@ export type Tab = "/" | (typeof TABS)[number];
 
 const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
 
-/** Fliken som en adress hör till. Inställningar, Insikter och bankkopplingen nås från Översikt. */
+/** Fliken som en adress hör till. Inställningar och bankkopplingen nås från Översikt. */
 export function tabOf(path: string): Tab {
   return TABS.find((tab) => under(path, tab)) ?? "/";
 }

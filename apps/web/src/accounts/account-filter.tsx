@@ -1,4 +1,4 @@
-// Kontofilter för Transaktioner, Budget och Insikter (KK-41-C). Bara konton som räknas med kan väljas. Utan
+// Kontofilter för Transaktioner och Budget (KK-41-C). Bara konton som räknas med kan väljas. Utan
 // val visas alla konton, och ett aktivt filter står alltid med text, inte bara som markering. Kontonamnet är
 // användarens text och renderas som text (KK-37-C).
 import { useEffect, useState } from "react";

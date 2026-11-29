@@ -6,7 +6,6 @@ import { canonicalStack, plan, tabOf, tabOfStack, tabTarget } from "./stack.ts";
 describe("tabOf", () => {
   it.each([
     ["/", "/"],
-    ["/insikter", "/"],
     ["/installningar", "/"],
     ["/installningar/regler", "/"],
     ["/installningar/koppling/k-1", "/"],
@@ -40,7 +39,6 @@ describe("canonicalStack: stegen bakåt från en djuplänk (KK-62-G)", () => {
     expect(canonicalStack("/installningar/koppling/k-1")).toEqual(["/", "/installningar", "/installningar/bank", "/installningar/koppling/k-1"]);
     expect(canonicalStack("/installningar/kategorier/mat")).toEqual(["/", "/installningar", "/installningar/kategorier", "/installningar/kategorier/mat"]);
     expect(canonicalStack("/installningar/konton")).toEqual(["/", "/installningar", "/installningar/konton"]);
-    expect(canonicalStack("/insikter")).toEqual(["/", "/insikter"]);
   });
 
   it("bankkopplingens steg leder bakåt genom flödet, men klar-sidan går till Bank", () => {

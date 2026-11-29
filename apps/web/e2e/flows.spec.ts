@@ -298,16 +298,16 @@ test("lägg till ett lån och se det i lånöversikten (V-e2e-loans, KK-36)", as
   await expect(loans.nth(1)).toContainText("Rörlig ränta");
   await expect(page.getByRole("definition").first()).toHaveText("1 286 000,00 kr");
 });
-test("insikterna nås från översikten och visar avvikelse, återkommande dragningar och största utgifter (KK-24)", async ({ page }) => {
+test("insikterna finns som kort på översikten, och en gammal länk till Insikter öppnar översikten (KK-24, KK-61-D)", async ({ page }) => {
   await useFakeApi(page);
-  await page.goto("/");
-  await page.getByRole("link", { name: "Insikter: avvikelser, återkommande dragningar och största utgifter" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Insikter");
-  await expect(page.getByRole("list", { name: "Avvikelser" })).toContainText("Mat › Livsmedel");
-  await expect(page.getByRole("list", { name: "Avvikelser" })).toContainText("+46 %");
-  await expect(page.getByRole("list", { name: "Återkommande dragningar" }).getByRole("listitem")).toHaveCount(2);
-  await page.getByRole("link", { name: "Möbelhuset Påhittat" }).click();
-  await expect(page).toHaveURL(/\/transaktioner\/t1$/u);
+  await page.goto("/insikter");
+  await expect(page).toHaveURL(/\/$/u);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "Översikt", level: 1 })).toBeVisible();
+  await expect(main.getByRole("list", { name: "Kategorier som ökat mest" })).toContainText("Mat");
+  await expect(main.getByRole("list", { name: "Kommande dragningar" }).getByRole("listitem")).toHaveCount(1);
+  await main.getByRole("list", { name: "Största utgifter" }).getByRole("link", { name: /Hyresvärden/u }).click();
+  await expect(page).toHaveURL(/\/transaktioner\/lon1$/u);
 });
 
 test("ge ett konto rollen Buffert i Inställningar (V-e2e-account-role, KK-53-A)", async ({ page }) => {

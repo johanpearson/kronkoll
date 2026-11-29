@@ -67,6 +67,8 @@ function push(stack: readonly string[]) {
 /** Körs en gång när appen startar: en djuplänk får samma steg bakåt som om man gått dit (KK-62-G). */
 export function startHistory(): void {
   kind = "initial";
+  // Vyn Insikter är borttagen (KK-61-D): en gammal länk eller ett bokmärke öppnar Översikt.
+  if (window.location.pathname === "/insikter") window.history.replaceState(null, "", "/");
   const saved = (window.history.state as { stack?: unknown } | null)?.stack;
   if (Array.isArray(saved) && saved.at(-1) === here()) return;
   const steps = stepsTo(here());

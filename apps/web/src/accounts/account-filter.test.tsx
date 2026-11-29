@@ -69,7 +69,6 @@ describe("accountParams", () => {
 describe.each([
   ["Transaktioner", "/transaktioner", "/api/transactions"],
   ["Budget", "/budget", "/api/budgets/current"],
-  ["Insikter", "/insikter", "/api/insights"],
 ])("kontofilter i %s (KK-41-C)", (_, path, endpoint) => {
   it("visar bara konton som räknas med, och ingen text så länge inget är valt", async () => {
     const urls = api();
