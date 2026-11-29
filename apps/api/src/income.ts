@@ -3,7 +3,7 @@
 // senaste 12 kalendermånaderna, den pågående inräknad. Högst 24 månader. Månader utan inkomst ges som noll,
 // så att diagrammet alltid har en stapel per månad. Inbetalningarna klassas i synken (sync.ts).
 import { incomeRepository } from "@kronkoll/adapter-d1";
-import { addMonths, todayInStockholm, yearMonthOf, type YearMonth } from "@kronkoll/domain";
+import { addDays, addMonths, excludedAccountSources, todayInStockholm, TRANSFER_WINDOW_DAYS, yearMonthOf, type YearMonth } from "@kronkoll/domain";
 import type { SyncDeps } from "./sync.ts";
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/u;
@@ -26,7 +26,14 @@ function parseMonth(value: string | null): YearMonth | null {
 export async function getIncomeMonth(period: string, env: { DB: D1Database }): Promise<Response> {
   if (!MONTH.test(period)) return json({ error: "invalid_request" }, 400);
   try {
-    const items = await incomeRepository(env.DB).items(period);
+    const repo = incomeRepository(env.DB);
+    const items = await repo.items(period);
+    // Uttag från uteslutna konton runt månaden, så att en överföring därifrån får sitt kontonamn (KK-53).
+    const first = `${period}-01`;
+    const next = addMonths({ year: Number(period.slice(0, 4)), month: Number(period.slice(5, 7)) }, 1);
+    const nextFirst = `${key(next)}-01`;
+    const outgoing = items.length === 0 ? [] : await repo.excludedOutgoing(addDays(first, -TRANSFER_WINDOW_DAYS), addDays(nextFirst, TRANSFER_WINDOW_DAYS - 1));
+    const excluded = excludedAccountSources(items.map((i) => ({ id: i.id, transactionDate: i.transactionDate, amountMinor: i.amountMinor })), outgoing);
     return json(
       {
         period,
@@ -39,6 +46,9 @@ export async function getIncomeMonth(period: string, env: { DB: D1Database }): P
           income_type: i.incomeType,
           income_source: i.incomeSource,
           status: i.status,
+          // Var pengarna kom ifrån: ett känt konto (KK-54) eller ett uteslutet konto (KK-53), annars null.
+          from_known_account: i.knownAccountName,
+          from_excluded_account: excluded.get(i.id) ?? null,
         })),
       },
       200,

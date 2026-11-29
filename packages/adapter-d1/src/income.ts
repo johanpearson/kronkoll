@@ -4,10 +4,10 @@
  * från migreringen 0011, inlärda regler från en manuell ändring.
  */
 import type { D1Database } from "@cloudflare/workers-types";
-import type { IncomeChange, IncomeRule, IncomeTransaction, IncomeType } from "@kronkoll/domain";
-import { and, between, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import type { ExcludedOutgoing, IncomeChange, IncomeRule, IncomeTransaction, IncomeType } from "@kronkoll/domain";
+import { and, between, eq, gt, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { categoryRules, transactions } from "./schema.ts";
+import { accounts, categoryRules, knownAccounts, transactions } from "./schema.ts";
 
 const SUPPORTED_MATCH = new Set<string>(["counterparty_exact", "counterparty_prefix", "description_contains"] satisfies IncomeRule["match"][]);
 
@@ -22,6 +22,10 @@ export interface IncomeItem {
   readonly incomeSource: string;
   /** Preliminär (väntar på bokföring) eller bokförd. */
   readonly status: "pending" | "booked";
+  /** Köpdagen, för att koppla en överföring till ett uteslutet konto (KK-53). */
+  readonly transactionDate: string;
+  /** Namnet på det kända kontot som inbetalningen är kopplad till (KK-54), annars null. */
+  readonly knownAccountName: string | null;
 }
 
 export interface IncomeMonth {
@@ -109,6 +113,25 @@ export function incomeRepository(d1: D1Database) {
     },
 
     /**
+     * Uttag från uteslutna konton mellan två köpdagar, för att se var en inbetalning kom ifrån (KK-53). Namnet är kontots egna,
+     * annars bankens maskerade (KK-37).
+     */
+    async excludedOutgoing(from: string, to: string): Promise<ExcludedOutgoing[]> {
+      return db
+        .select({
+          id: transactions.id,
+          accountName: sql<string>`coalesce(${accounts.nickname}, ${accounts.displayName})`,
+          transactionDate: transactions.transactionDate,
+          amountMinor: transactions.amountMinor,
+        })
+        .from(transactions)
+        .innerJoin(accounts, eq(transactions.accountId, accounts.id))
+        .where(and(eq(accounts.role, "excluded"), lt(transactions.amountMinor, 0), ne(transactions.status, "removed"), between(transactions.transactionDate, from, to)))
+        .orderBy(transactions.transactionDate, transactions.id)
+        .all();
+    },
+
+    /**
      * Inbetalningarna som räknas som inkomst en månad (ÅÅÅÅ-MM), nyast först: samma urval som `monthly`, så att
      * posterna summerar till månadens belopp (KK-46-A).
      */
@@ -123,8 +146,11 @@ export function incomeRepository(d1: D1Database) {
           incomeType: sql<IncomeType | null>`${transactions.incomeType}`,
           incomeSource: transactions.incomeSource,
           status: sql<"pending" | "booked">`${transactions.status}`,
+          transactionDate: transactions.transactionDate,
+          knownAccountName: knownAccounts.name,
         })
         .from(transactions)
+        .leftJoin(knownAccounts, eq(transactions.knownAccountId, knownAccounts.id))
         .where(and(incoming, eq(transactions.isInternalTransfer, false), sql`substr(${day}, 1, 7) = ${month}`))
         .orderBy(sql`${day} DESC`, transactions.id)
         .all();

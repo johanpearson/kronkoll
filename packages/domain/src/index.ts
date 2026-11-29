@@ -231,3 +231,4 @@ export {
   type OverviewCardId,
 } from "./overview-cards.ts";
 export { balanceHistory, type BalancePoint, type DailyFlow } from "./balance-history.ts";
+export { excludedAccountSources, type ExcludedOutgoing, type IncomeSourceCandidate } from "./income-sources.ts";
