@@ -175,6 +175,26 @@ describe("Skandias format: ingen motpart, butiken står i meddelandet (KK-56-B, 
     expect(state).toEqual([expect.objectContaining({ id: "tx_in", status: "booked", amountMinor: 50000 })]);
   });
 
+  it("en preliminär dragning som sparades som inkomst ersätts direkt när banken skickar den med rätt tecken", () => {
+    const wrong = stored({ ...skandia({ status: "pending", amountMinor: 623300, description: "HYRA EXEMPEL" }), id: "tx_wrong", transactionDate: "2026-11-30", lastSeenOn: "2026-11-27" });
+    const right = skandia({ status: "pending", amountMinor: -623300, description: "HYRA EXEMPEL", transactionDate: "2026-11-30" });
+    const { state } = importInto([wrong], [right]);
+    expect(state.find((t) => t.id === "tx_wrong")?.status).toBe("removed");
+    expect(state.filter((t) => t.status === "pending").map((t) => t.amountMinor)).toEqual([-623300]);
+    // Även när den rätta redan har lagts till vid en tidigare synk.
+    const twin = stored({ ...right, id: "tx_right", lastSeenOn: "2026-11-27" });
+    const again = importInto([wrong, twin], [right]);
+    expect(again.state.filter((t) => t.status === "pending").map((t) => t.id)).toEqual(["tx_right"]);
+  });
+
+  it("en preliminär insättning tas inte bort av en dragning med annan text, annat belopp eller annat konto", () => {
+    const deposit = stored({ ...skandia({ status: "pending", amountMinor: 623300, description: "SWISH EXEMPEL" }), id: "tx_in", lastSeenOn: "2026-11-27" });
+    for (const other of [{ description: "HYRA EXEMPEL" }, { amountMinor: -623400 }, { accountId: "acc_2" }]) {
+      const { state } = importInto([deposit], [skandia({ status: "pending", amountMinor: -623300, description: "SWISH EXEMPEL", ...other })]);
+      expect(state.find((t) => t.id === "tx_in")?.status).toBe("pending");
+    }
+  });
+
   it("två butiker med liknande belopp samma dag paras aldrig ihop, fast motparten är tom för båda", () => {
     const pending = stored({ ...skandia({ status: "pending", amountMinor: -25000, description: "LIDL123EXEMPEL" }), id: "tx_lidl" });
     const { state } = importInto([pending], [skandia({ amountMinor: -24000, description: "ICA NARA EXEMPEL, MALMO" })]);
