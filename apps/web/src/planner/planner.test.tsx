@@ -101,7 +101,10 @@ async function open() {
 
 const form = () => screen.getByRole("form", { name: "Planera budget" });
 const type = (label: string, value: string) => { fireEvent.change(screen.getByLabelText(label), { target: { value } }); };
-const summary = () => Object.fromEntries(within(screen.getByRole("region", { name: "Summering" })).getAllByRole("term").map((t) => [t.textContent, t.nextElementSibling?.textContent]));
+const summary = (): Record<string, string | null | undefined> => {
+  const items = within(screen.getByRole("region", { name: "Summering" })).getAllByRole("listitem");
+  return Object.fromEntries(items.map((li) => [li.querySelector(".ui-row-label")?.textContent ?? "", li.querySelector(".ui-row-value")?.textContent]));
+};
 const rows = () => within(screen.getByRole("list", { name: "Utgifter" })).getAllByRole("listitem");
 const submit = () => act(async () => { fireEvent.submit(form()); await Promise.resolve(); });
 
@@ -111,7 +114,7 @@ describe("Planera budget (KK-42)", () => {
     await open();
     expect(paths).toContain("GET /api/guidelines?period=current");
     expect(screen.getByLabelText<HTMLInputElement>("Belopp för Lön (kr)").value).toBe("40000");
-    expect(rows().map((r) => r.querySelector(".tx-name")?.textContent)).toEqual(["Boende", "Fritid", "Mat"]);
+    expect(rows().map((r) => r.querySelector(".ui-plan-name")?.textContent)).toEqual(["Boende", "Fritid", "Mat"]);
     expect(screen.getByLabelText<HTMLInputElement>("Utgift för Mat (kr)").value).toBe("6150");
     expect(screen.getByText(/Förifylld med förväntad inkomst/u)).toBeTruthy();
   });
@@ -120,9 +123,9 @@ describe("Planera budget (KK-42)", () => {
     api();
     await open();
     expect(rows()[0]?.textContent).toContain(`Förra perioden ${formatSek(900000)} · varav fast ${formatSek(900000)} · 23 % av inkomsten`);
-    expect(rows()[0]?.querySelector(".budget-share")?.textContent).toBe("Fast");
+    expect(rows()[0]?.querySelector(".ui-chip")?.textContent).toBe("Fast");
     expect(rows()[2]?.textContent).toContain(`Förra perioden ${formatSek(640000)} · 15 % av inkomsten`);
-    expect(rows()[2]?.querySelector(".budget-share")).toBeNull();
+    expect(rows()[2]?.querySelector(".ui-chip")).toBeNull();
   });
 
   it("summerar medan man skriver: flera inkomstrader, utgifter och sparande, och vad som blir över (KK-42-A, KK-42-C)", async () => {
@@ -194,11 +197,11 @@ describe("Planera budget (KK-42)", () => {
     await open();
     await submit();
     await settle();
-    const ask = screen.getByRole("region", { name: "Ersätt budgeten" });
+    const ask = screen.getByRole("dialog", { name: "Ersätt budgeten?" });
     expect(ask.textContent).toContain("redan en budget med 3 kategorier");
     expect(calls.budgetPuts).toEqual([]);
     fireEvent.click(within(ask).getByRole("button", { name: "Avbryt" }));
-    expect(screen.queryByRole("region", { name: "Ersätt budgeten" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Ersätt budgeten?" })).toBeNull();
     expect(calls.budgetPuts).toEqual([]);
   });
 
@@ -208,7 +211,7 @@ describe("Planera budget (KK-42)", () => {
     await submit();
     await settle();
     await act(async () => {
-      fireEvent.click(within(screen.getByRole("region", { name: "Ersätt budgeten" })).getByRole("button", { name: "Ersätt budgeten" }));
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Ersätt budgeten?" })).getByRole("button", { name: "Ersätt budgeten" }));
       await Promise.resolve();
     });
     await settle();
@@ -222,7 +225,7 @@ describe("Planera budget (KK-42)", () => {
     await submit();
     await settle();
     type("Utgift för Mat (kr)", "5 000");
-    expect(screen.queryByRole("region", { name: "Ersätt budgeten" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Ersätt budgeten?" })).toBeNull();
   });
 
   it("ett belopp som inte är ett belopp sparas inte och markeras", async () => {
@@ -252,17 +255,17 @@ describe("Planera budget (KK-42)", () => {
   it("en engångsperiod sparas direkt och förslagen hämtas om (KK-42-E)", async () => {
     const calls = api();
     await open();
-    fireEvent.click(screen.getByRole("checkbox", { name: /augusti 2026/u }));
+    fireEvent.click(screen.getByRole("switch", { name: /augusti 2026/u }));
     await settle();
     expect(calls.guidelinePuts).toEqual([{ one_off_periods: ["2026-08", "2026-09"] }]);
     expect(calls.paths.filter((p) => p === "GET /api/guidelines?period=current")).toHaveLength(2);
-    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /september 2026/u }).checked).toBe(true);
+    expect(screen.getByRole("switch", { name: /september 2026/u }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("en markerad engångsperiod går att ta bort igen, och ett fel står i text", async () => {
     const calls = api({ guidelinePutStatus: 500 });
     await open();
-    fireEvent.click(screen.getByRole("checkbox", { name: /september 2026/u }));
+    fireEvent.click(screen.getByRole("switch", { name: /september 2026/u }));
     await settle();
     expect((calls.guidelinePuts[0] as { one_off_periods: string[] }).one_off_periods).toEqual([]);
     expect(screen.getByRole("alert").textContent).toContain("Det gick inte att spara engångsperioden");
@@ -300,7 +303,7 @@ describe("Planera budget (KK-42)", () => {
     expect(rows()[2]?.className).toContain("over");
     // Fritid har inget utfall, och en plan på noll har ingen andel.
     type("Utgift för Fritid (kr)", "");
-    expect(rows()[1]?.querySelector(".budget-actual")?.textContent).toBe(`Utfall ${formatSek(0)}`);
+    expect(rows()[1]?.querySelector(".ui-plan-actual")?.textContent).toBe(`Utfall ${formatSek(0)}`);
     expect(rows()[1]?.className).not.toContain("over");
   });
 

@@ -77,7 +77,7 @@ async function click(name: string, within_: HTMLElement = document.body) {
   await settle();
 }
 
-const dialog = () => screen.getByRole("region", { name: "Ta bort budgeten" });
+const dialog = () => screen.getByRole("dialog", { name: "Ta bort budgeten för perioden?" });
 
 describe("ta bort en periods budget (KK-40)", () => {
   it("frågar först och säger vad som händer, och Avbryt ändrar ingenting (KK-40-B)", async () => {
@@ -86,7 +86,7 @@ describe("ta bort en periods budget (KK-40)", () => {
     await click("Ta bort budget");
     expect(dialog().textContent).toContain("Budgeten för 1 kategori tas bort. Utfallet och transaktionerna ändras inte, och andra perioder påverkas inte.");
     await click("Avbryt", dialog());
-    expect(screen.queryByRole("region", { name: "Ta bort budgeten" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Ta bort budgeten för perioden?" })).toBeNull();
     expect(deletes).toEqual([]);
     expect(screen.getByRole("button", { name: "Ta bort budget" })).toBeDefined();
   });
@@ -109,7 +109,9 @@ describe("ta bort en periods budget (KK-40)", () => {
     await click("Ta bort budget");
     await click("Ta bort budget", dialog());
     expect(within(dialog()).getByRole("alert").textContent).toBe("Det gick inte att ta bort budgeten. Ingenting är ändrat. Försök igen.");
-    expect(screen.getByRole("button", { name: "Ta bort budget" })).toBeDefined();
+    // Frågan står kvar med sin knapp, och knappen bakom finns också kvar.
+    expect(within(dialog()).getByRole("button", { name: "Ta bort budget" })).toBeDefined();
+    expect(screen.getAllByRole("button", { name: "Ta bort budget" })).toHaveLength(2);
   });
 
   it("en period utan budget har ingen knapp för att ta bort", async () => {

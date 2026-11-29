@@ -1046,3 +1046,61 @@ ul.loan-preview-list {
 .ui-donut-total {
   font-size: var(--text-lg);
 }
+
+/* Planeringen i Budget (KK-42, KK-45): inkomstrader och en rad per kategori med belopp att ändra. */
+.ui-income-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+@media (min-width: 480px) {
+  .ui-income-row {
+    grid-template-columns: 1fr 1fr auto;
+  }
+}
+
+.ui-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-plan-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 3px solid transparent;
+}
+
+.ui-plan-over {
+  border-left-color: var(--danger);
+}
+
+.ui-plan-near {
+  border-left-color: var(--warning);
+}
+
+.ui-plan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  font-weight: var(--weight-medium);
+}
+
+.ui-plan-row .ui-row-detail {
+  margin: 0;
+}
+
+.ui-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

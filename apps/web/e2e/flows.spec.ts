@@ -206,7 +206,7 @@ test("planera en budget från förväntad inkomst, se vad som blir över och spa
 
   await page.getByRole("button", { name: "Spara som budget för perioden" }).click();
   await expect.poll(() => api.budgetPuts).toEqual([{ lines: [{ category_id: "boende", amount_minor: 980000 }, { category_id: "mat", amount_minor: 630000 }], source: "manual" }]);
-  await expect(page.getByRole("status")).toHaveText("Budgeten för perioden är sparad.");
+  await expect(page.locator(".ui-toasts").getByRole("status")).toHaveText("Budgeten för perioden är sparad.");
   // Utfallet står i text mot det som är planerat (KK-45-A): Mat är över med 6 300 kr mot ett utfall på 6 552 kr.
   await expect(page.getByRole("list", { name: "Utgifter" }).getByRole("listitem").filter({ hasText: "Mat" })).toContainText("104 % – över");
 });
@@ -224,7 +224,7 @@ test("diagrammet i Budget visar utfallet utan budget och byter mellan plan och u
   await expect(rows.filter({ hasText: "Mat" })).toContainText("varav preliminärt 412,50 kr");
 
   await main.getByRole("button", { name: "Spara som budget för perioden" }).click();
-  await expect(page.getByRole("status")).toHaveText("Budgeten för perioden är sparad.");
+  await expect(page.locator(".ui-toasts").getByRole("status")).toHaveText("Budgeten för perioden är sparad.");
   await expect(main.getByRole("radio", { name: "Plan" })).toBeEnabled();
   await main.getByRole("radio", { name: "Plan" }).click();
   await expect(main.getByRole("img", { name: "Budgeten per huvudkategori" })).toBeVisible();
@@ -257,19 +257,19 @@ test("ta bort periodens budget efter en fråga (KK-40)", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Ta bort budget" })).toHaveCount(0);
   await page.getByLabel("Utgift för Mat (kr)").fill("6300");
   await page.getByRole("button", { name: "Spara som budget för perioden" }).click();
-  await expect(page.getByRole("status")).toHaveText("Budgeten för perioden är sparad.");
+  await expect(page.locator(".ui-toasts").getByRole("status")).toHaveText("Budgeten för perioden är sparad.");
 
   await page.getByRole("button", { name: "Ta bort budget" }).click();
-  const dialog = page.getByRole("region", { name: "Ta bort budgeten" });
+  const dialog = page.getByRole("dialog", { name: "Ta bort budgeten för perioden?" });
   await dialog.getByRole("button", { name: "Avbryt" }).click();
   await expect(page.getByRole("button", { name: "Ta bort budget" })).toBeVisible();
 
   await page.getByRole("button", { name: "Ta bort budget" }).click();
   await dialog.getByRole("button", { name: "Ta bort budget" }).click();
-  await expect(page.getByRole("status")).toHaveText("Budgeten för perioden är borttagen.");
+  await expect(page.locator(".ui-toasts").getByRole("status")).toHaveText("Budgeten för perioden är borttagen.");
   await expect(page.getByRole("button", { name: "Ta bort budget" })).toHaveCount(0);
   // Bekräftelsen är en notis som försvinner av sig själv (KK-26-C).
-  await expect(page.getByRole("status")).toBeHidden({ timeout: 6000 });
+  await expect(page.locator(".ui-toasts").getByRole("status")).toBeHidden({ timeout: 6000 });
   await page.reload();
   await expect(page.getByRole("button", { name: "Ta bort budget" })).toHaveCount(0);
 });

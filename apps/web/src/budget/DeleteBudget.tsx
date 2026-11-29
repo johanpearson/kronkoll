@@ -1,7 +1,10 @@
 // Ta bort en periods budget (KK-40). Frågan säger vad som tas bort och vad som inte ändras, och
 // ingenting händer förrän användaren bekräftar. Utfallet och andra perioder rörs aldrig.
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { deleteJson } from "../api.ts";
+import { Button } from "../ui/Button.tsx";
+import { Dialog } from "../ui/Modal.tsx";
 
 export function DeleteBudget(props: { periodKey: string; lineCount: number; onDeleted: () => void }) {
   const [asking, setAsking] = useState(false);
@@ -17,29 +20,32 @@ export function DeleteBudget(props: { periodKey: string; lineCount: number; onDe
     else setError("Det gick inte att ta bort budgeten. Ingenting är ändrat. Försök igen.");
   };
 
-  if (!asking) {
-    return (
-      <p>
-        <button type="button" className="danger" onClick={() => { setAsking(true); }}>
-          Ta bort budget
-        </button>
-      </p>
-    );
-  }
   const categories = `${String(props.lineCount)} ${props.lineCount === 1 ? "kategori" : "kategorier"}`;
   return (
-    <section className="card tx-editor" aria-label="Ta bort budgeten">
-      <h2>Ta bort budgeten för perioden?</h2>
-      <p>Budgeten för {categories} tas bort. Utfallet och transaktionerna ändras inte, och andra perioder påverkas inte.</p>
-      {error && <p role="alert">{error}</p>}
-      <p>
-        <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>
-          {busy ? "Tar bort…" : "Ta bort budget"}
-        </button>
-        <button type="button" disabled={busy} onClick={() => { setAsking(false); }}>
-          Avbryt
-        </button>
-      </p>
-    </section>
+    <>
+      <Button variant="danger" icon={Trash2} onClick={() => { setAsking(true); }}>
+        Ta bort budget
+      </Button>
+      <Dialog
+        open={asking}
+        title="Ta bort budgeten för perioden?"
+        onClose={() => {
+          setAsking(false);
+        }}
+        actions={
+          <>
+            <Button variant="quiet" disabled={busy} onClick={() => { setAsking(false); }}>
+              Avbryt
+            </Button>
+            <Button variant="danger" busy={busy} onClick={() => void remove()}>
+              {busy ? "Tar bort…" : "Ta bort budget"}
+            </Button>
+          </>
+        }
+      >
+        <p>Budgeten för {categories} tas bort. Utfallet och transaktionerna ändras inte, och andra perioder påverkas inte.</p>
+        {error && <p role="alert">{error}</p>}
+      </Dialog>
+    </>
   );
 }

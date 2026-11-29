@@ -55,41 +55,6 @@ main ul > li.tx {
   gap: var(--space-2);
 }
 
-.tx-editor {
-  display: grid;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: 1px dashed var(--border);
-}
-
-.tx-editor label {
-  display: grid;
-  gap: var(--space-1);
-  font-size: 0.875rem;
-  color: var(--muted);
-}
-
-.tx-editor label:has(input[type="checkbox"]) {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text);
-  font-size: 1rem;
-}
-
-.tx-editor select,
-.tx-editor input:not([type="checkbox"]) {
-  width: 100%;
-}
-
-.tx-editor p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0;
-}
-
 /* Knappvarianter. */
 button.primary {
   background: var(--primary);
@@ -274,26 +239,6 @@ main form[role="search"] input {
 .stats dd {
   margin: 0;
   font-weight: 600;
-}
-
-/* Budget: en stapel per kategori. Över budget är rött och står i text. */
-main ul > li.budget-line {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-4);
-}
-
-.budget-share {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.budget-line.near .budget-share {
-  color: var(--warning);
-}
-
-.budget-line.over .budget-share {
-  color: var(--danger);
 }
 
 .budget-bar {
@@ -595,19 +540,6 @@ main ul > li.tx.sub .tx-name {
   text-align: right;
 }
 
-/* Budgetvyn: underkategorier indragna under sin huvudkategori, och en huvudkategori utan budget tonad. */
-main ul > li.budget-line.sub {
-  padding-left: var(--space-6);
-}
-
-.budget-line.none .budget-share {
-  color: var(--muted);
-}
-
-.budget-line > p {
-  margin: 0;
-}
-
 .budget-fields label {
   display: grid;
   gap: var(--space-1);
@@ -823,49 +755,6 @@ fieldset.account-filter > legend {
 .account-filter button[aria-pressed="true"] {
   font-weight: 600;
   text-decoration: underline;
-}
-
-/* Riktlinjer (KK-42): en rad per huvudkategori, med eget fält för nivån under. */
-.guideline-list {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.guideline-list .level-input {
-  width: 100%;
-  max-width: 14rem;
-  margin-top: var(--space-2);
-}
-
-/* Budgetplanerare (KK-42): inkomstrader och summeringen. */
-.planner h2 {
-  margin: var(--space-4) 0 var(--space-2);
-  font-size: 1.125rem;
-}
-
-.income-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.income-row input:first-child {
-  flex: 1 1 8rem;
-  min-width: 0;
-}
-
-.income-row input:nth-child(2) {
-  flex: 0 1 8rem;
-  min-width: 0;
-}
-
-.plan-summary {
-  margin: var(--space-4) 0;
-}
-
-.plan-summary .deficit dd {
-  color: var(--danger);
 }
 
 /* Kontots roll (KK-53-A): segmentkontrollen med förklaringen under. */
