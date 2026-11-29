@@ -230,3 +230,4 @@ export {
   type CardSetting,
   type OverviewCardId,
 } from "./overview-cards.ts";
+export { balanceHistory, type BalancePoint, type DailyFlow } from "./balance-history.ts";

@@ -4,10 +4,10 @@
  * `budgetRepository`.
  */
 import type { D1Database } from "@cloudflare/workers-types";
-import type { AccountRole, BalanceAccount, OverviewAccount } from "@kronkoll/domain";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import type { AccountRole, BalanceAccount, DailyFlow, OverviewAccount } from "@kronkoll/domain";
+import { and, asc, desc, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { accounts, bankConnections, syncRuns } from "./schema.ts";
+import { accounts, bankConnections, syncRuns, transactions } from "./schema.ts";
 
 export interface OverviewAccountRow extends OverviewAccount, BalanceAccount {
   readonly id: string;
@@ -55,6 +55,22 @@ export function overviewRepository(d1: D1Database) {
         .from(accounts)
         .innerJoin(bankConnections, eq(accounts.connectionId, bankConnections.id))
         .orderBy(asc(bankConnections.aspspName), asc(name), asc(accounts.id))
+        .all();
+    },
+
+    /**
+     * Summan av de bokförda beloppen per dag från och med `from`, för konton som räknas med och har saldo (KK-60-D, KK-61-B).
+     * Dagen är bokföringsdagen. Underlag för saldot över tid, som räknas bakåt från dagens saldo.
+     */
+    async dailyFlow(from: string): Promise<DailyFlow[]> {
+      const date = sql<string>`coalesce(transactions.booking_date, transactions.transaction_date)`;
+      return db
+        .select({ date, amountMinor: sql<number>`sum(transactions.amount_minor)`.mapWith(Number) })
+        .from(transactions)
+        .innerJoin(accounts, eq(transactions.accountId, accounts.id))
+        .where(and(eq(transactions.status, "booked"), ne(accounts.role, "excluded"), isNotNull(accounts.balanceMinor), gte(date, from)))
+        .groupBy(date)
+        .orderBy(asc(date))
         .all();
     },
 

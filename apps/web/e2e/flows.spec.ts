@@ -33,6 +33,18 @@ test("översikten visar periodens saldo, saldo per konto, in, ut och kvar att sp
   await expect(main).toContainText("73 % av periodens budget är använd");
 });
 
+test("utgifter per kategori på översikten öppnar Transaktioner filtrerad på kategorin (KK-61-B)", async ({ page }) => {
+  await useFakeApi(page);
+  await page.goto("/");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "Saldo över tid" })).toBeVisible();
+  const list = main.getByRole("list", { name: "Utgifter per kategori" });
+  await expect(list.getByRole("listitem")).toHaveCount(3);
+  await list.getByRole("link", { name: /^Mat/u }).click();
+  await expect(page).toHaveURL(/\/transaktioner\?kategori=mat/u);
+  await expect(page.getByRole("heading", { name: "Transaktioner", level: 1 })).toBeVisible();
+});
+
 test("Anpassa döljer och flyttar kort på översikten, och valet finns kvar efter omladdning (KK-61-A)", async ({ page }) => {
   await useFakeApi(page);
   await page.goto("/");

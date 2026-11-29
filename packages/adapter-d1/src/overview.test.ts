@@ -79,3 +79,27 @@ describe("sidan om en koppling (#34, KK-7-A, KK-37)", () => {
     ]);
   });
 });
+
+describe("dagliga rörelser för saldot över tid (KK-61-B)", () => {
+  it("summerar bokförda belopp per bokföringsdag på konton som räknas med och har saldo, från och med datumet", async () => {
+    await db.prepare(`DELETE FROM transactions`).run();
+    const insert = (id: string, account: string, status: string, date: string, booked: string | null, amount: number) =>
+      db
+        .prepare(`INSERT INTO transactions (id, account_id, fingerprint, status, last_seen_at, transaction_date, booking_date, amount_minor) VALUES (?, ?, ?, ?, '2026-11-01', ?, ?, ?)`)
+        .bind(id, account, id, status, date, booked, amount)
+        .run();
+    await insert("a", "acc_1", "booked", "2026-10-30", "2026-11-02", -1000);
+    await insert("b", "acc_1", "booked", "2026-11-02", "2026-11-02", 400);
+    await insert("c", "acc_1", "booked", "2026-11-03", null, 250);
+    await insert("d", "acc_1", "booked", "2026-09-01", "2026-09-01", 5);
+    await insert("e", "acc_1", "pending", "2026-11-02", null, -77);
+    await insert("f", "acc_1", "removed", "2026-11-02", "2026-11-02", -88);
+    // Uteslutet konto och konto utan saldo räknas inte med.
+    await insert("g", "acc_3", "booked", "2026-11-02", "2026-11-02", -9999);
+    await insert("h", "acc_2", "booked", "2026-11-02", "2026-11-02", -9999);
+    expect(await overviewRepository(db).dailyFlow("2026-10-01")).toEqual([
+      { date: "2026-11-02", amountMinor: -600 },
+      { date: "2026-11-03", amountMinor: 250 },
+    ]);
+  });
+});

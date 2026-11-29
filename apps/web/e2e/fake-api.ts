@@ -157,9 +157,17 @@ export async function useFakeApi(
   let connected = options.connected ?? true;
   // Korten på Översikt sparas i inställningarna (KK-61-A), så ordningen finns kvar efter omladdning.
   let cards: { id: string; visible: boolean }[] = ["left", "categories", "balance-history", "comparison", "upcoming", "largest", "buffer", "trend"].map((id) => ({ id, visible: true }));
+  // Kort som är av räknas inte av API:t (KK-61-D), så fälten följer med bara när kortet visas.
+  const shows = (id: string) => cards.some((c) => c.id === id && c.visible);
+  const extra = () => ({
+    ...(shows("categories") ? { spending_by_category: [{ category_id: "mat", amount_minor: 1500000 }, { category_id: "boende", amount_minor: 700000 }, { category_id: null, amount_minor: 141800 }] } : {}),
+    ...(shows("balance-history")
+      ? { balance_history: [{ period: "2026-09", balance_minor: 4200000 }, { period: "2026-10", balance_minor: 4500000 }, { period: "2026-11", balance_minor: 4831240 }] }
+      : {}),
+  });
   const overview = () =>
     connected
-      ? { ...OVERVIEW, cards, connections: OVERVIEW.connections.map((c) => ({ ...c, consent_days_left: options.consentDaysLeft ?? c.consent_days_left })) }
+      ? { ...OVERVIEW, ...extra(), cards, connections: OVERVIEW.connections.map((c) => ({ ...c, consent_days_left: options.consentDaysLeft ?? c.consent_days_left })) }
       : { ...OVERVIEW, cards, connections: [], accounts: [], last_sync_at: null };
 
   const budget = (key: string) => {

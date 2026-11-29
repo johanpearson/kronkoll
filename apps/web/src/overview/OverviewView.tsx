@@ -16,7 +16,9 @@ import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Card, EmptyState, Skeleton } from "../ui/Surface.tsx";
 import { BUILT_CARDS, CARD_TITLES, readCards } from "./cards.ts";
+import { CategoryCard, type CategorySpend } from "./CategoryCard.tsx";
 import { Customize } from "./Customize.tsx";
+import { HistoryCard, type BalancePoint } from "./HistoryCard.tsx";
 import { balanceTotals, saveBalanceMode, shownBalance, storedBalanceMode, type BalanceAccount, type BalanceMode } from "./balance.ts";
 
 /** Bytet av saldo ska kännas direkt (KK-60-C, KK-65-B). */
@@ -53,6 +55,9 @@ interface Overview {
   readonly trend: readonly TrendPoint[];
   /** Korten i användarens ordning (KK-61-A). */
   readonly cards: readonly CardSetting[];
+  /** Utgifter per huvudkategori och saldo per period. Saknas när kortet är av (KK-61-D). */
+  readonly spending: readonly CategorySpend[] | null;
+  readonly history: readonly BalancePoint[] | null;
 }
 
 const minor = (value: unknown) => (Number.isSafeInteger(value) ? (value as number) : 0);
@@ -68,6 +73,18 @@ async function fetchOverview(): Promise<Overview | null> {
   return {
     period,
     cards: readCards(field(body, "cards")),
+    spending: Array.isArray(field(body, "spending_by_category"))
+      ? list(field(body, "spending_by_category")).map((c) => {
+          const id = field(c, "category_id");
+          return { categoryId: typeof id === "string" ? id : null, amountMinor: minor(field(c, "amount_minor")) };
+        })
+      : null,
+    history: Array.isArray(field(body, "balance_history"))
+      ? list(field(body, "balance_history")).map((b) => {
+          const period = field(b, "period");
+          return { period: typeof period === "string" ? period : "", balanceMinor: minor(field(b, "balance_minor")) };
+        })
+      : null,
     incomeMinor: minor(field(body, "income_minor")),
     expenseMinor: minor(field(body, "expense_minor")),
     budgetMinor: minor(field(body, "budget_minor")),
@@ -305,6 +322,16 @@ export function OverviewView() {
           <progress className="budget-bar" aria-hidden="true" max={o.budgetMinor} value={Math.min(o.expenseMinor, o.budgetMinor)} />
           <small>{String(used)} % av periodens budget är använd</small>
         </Card>
+    ) : null,
+    categories: o.spending !== null ? (
+      <Card title={CARD_TITLES.categories}>
+        <CategoryCard spending={o.spending} />
+      </Card>
+    ) : null,
+    "balance-history": o.history !== null ? (
+      <Card title={CARD_TITLES["balance-history"]}>
+        <HistoryCard points={o.history} />
+      </Card>
     ) : null,
     trend: o.trend.length > 0 ? (
         <Card title={CARD_TITLES.trend}>

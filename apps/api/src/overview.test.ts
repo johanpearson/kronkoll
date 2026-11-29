@@ -82,11 +82,39 @@ describe("GET /api/overview (KK-17)", () => {
     await settingsRepository(db).setOverviewCards([]);
   });
 
+  it("ger utgifter per huvudkategori och saldot för varje period räknat bakåt när korten visas (KK-61-B)", async () => {
+    const body = await (await call("/api/overview")).json<{
+      spending_by_category: { category_id: string | null; amount_minor: number }[];
+      balance_history: { period: string; balance_minor: number }[];
+    }>();
+    expect(body.spending_by_category).toEqual([
+      { category_id: "mat", amount_minor: 41250 },
+      { category_id: null, amount_minor: 10000 },
+    ]);
+    const history = Object.fromEntries(body.balance_history.map((b) => [b.period, b.balance_minor]));
+    expect(body.balance_history).toHaveLength(12);
+    expect(history["2026-11"]).toBe(12231240);
+    // Efter oktober hände lönen, två köp och en överföring (netto +3 573 750), efter september även oktoberköpet.
+    expect(history["2026-10"]).toBe(12231240 - 3573750);
+    expect(history["2026-09"]).toBe(12231240 - 3573750 + 300000);
+    expect(history["2025-12"]).toBe(12231240 - 3573750 + 300000);
+  });
+
+  it("räknar inte korten som är avslagna och utelämnar deras fält (KK-61-D)", async () => {
+    const standard = (await settingsRepository(db).get()).overviewCards;
+    await settingsRepository(db).setOverviewCards(standard.map((c) => (c.id === "categories" || c.id === "balance-history" ? { ...c, visible: false } : c)));
+    const body = await (await call("/api/overview")).json<Record<string, unknown>>();
+    expect(body).not.toHaveProperty("spending_by_category");
+    expect(body).not.toHaveProperty("balance_history");
+    expect(body).toHaveProperty("buffer");
+    await settingsRepository(db).setOverviewCards([]);
+  });
+
   it("ger saldo, periodens in och ut, kvar att spendera och kopplingarnas status", async () => {
     const res = await call("/api/overview");
     expect(res.status).toBe(200);
     const body = await res.json<Overview>();
-    expect({ ...body, trend: undefined, accounts: undefined, buffer: undefined, cards: undefined }).toEqual({
+    expect({ ...body, trend: undefined, accounts: undefined, buffer: undefined, cards: undefined, spending_by_category: undefined, balance_history: undefined }).toEqual({
       period: { key: "2026-11", start: "2026-11-01", end: "2026-11-30" },
       balance_minor: 12231240,
       balances: { booked_minor: 12231240, available_minor: 12231240, pending_minor: 0 },
