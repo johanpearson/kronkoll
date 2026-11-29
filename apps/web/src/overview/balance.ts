@@ -29,7 +29,10 @@ export interface BalanceAccount {
   readonly bank: string | null;
   readonly role: AccountRole;
   readonly bookedMinor: number | null;
+  /** Med preliminära och egna kommande poster (KK-57-C). */
   readonly availableMinor: number | null;
+  /** Den del av `availableMinor` som är egna kommande poster som banken inte visat än (KK-57-C). */
+  readonly plannedMinor: number;
 }
 
 /** Kontots belopp i valt läge, eller null när saldo saknas. */
@@ -44,6 +47,8 @@ export interface BalanceTotals {
   readonly hasBuffer: boolean;
   /** Skillnaden mellan med och utan preliminära, över alla konton som har saldo. */
   readonly pendingMinor: number;
+  /** Hur mycket av skillnaden som är egna kommande poster (KK-57-C). */
+  readonly plannedMinor: number;
   readonly counted: number;
   readonly missing: number;
 }
@@ -52,12 +57,14 @@ export function balanceTotals(accounts: readonly BalanceAccount[], mode: Balance
   let spendingMinor = 0;
   let bufferMinor = 0;
   let pendingMinor = 0;
+  let plannedMinor = 0;
   let counted = 0;
   for (const account of accounts) {
     const value = shownBalance(account, mode);
     if (value === null || account.bookedMinor === null || account.availableMinor === null) continue;
     counted += 1;
     pendingMinor += account.availableMinor - account.bookedMinor;
+    plannedMinor += account.plannedMinor;
     if (account.role === "buffer") bufferMinor += value;
     else spendingMinor += value;
   }
@@ -66,6 +73,7 @@ export function balanceTotals(accounts: readonly BalanceAccount[], mode: Balance
     bufferMinor,
     hasBuffer: accounts.some((a) => a.role === "buffer"),
     pendingMinor,
+    plannedMinor,
     counted,
     missing: accounts.length - counted,
   };

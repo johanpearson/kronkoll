@@ -62,6 +62,7 @@ function api() {
       if (url.pathname === "/api/guidelines") return json(GUIDELINES);
       if (url.pathname === "/api/accounts") return json({ items: [] });
       if (url.pathname === "/api/transactions/pending") return json({ items: [], total_minor: 0, count: 0 });
+      if (url.pathname === "/api/planned") return json({ items: [] });
       lists.push(url.search);
       return json({ period: BUDGET.period, items: [ICA], next_cursor: null });
     }),
