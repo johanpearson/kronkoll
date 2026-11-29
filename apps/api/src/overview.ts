@@ -2,7 +2,7 @@
 // och netto, kvar att spendera med kvar per dag, trenden för de 12 senaste perioderna och
 // kopplingarnas status. Allt räknas i domänen (`domain/overview`) med samma regler som budgeten:
 // interna överföringar räknas varken som in eller ut.
-import { budgetRepository, categoryRepository, overviewRepository, settingsRepository } from "@kronkoll/adapter-d1";
+import { budgetRepository, categoryRepository, overviewRepository, plannedRepository, settingsRepository } from "@kronkoll/adapter-d1";
 import {
   addDays,
   bufferTotals,
@@ -12,6 +12,8 @@ import {
   currentBudgetPeriod,
   daysBetween,
   leftToSpend,
+  plannedByAccount,
+  suggestLinks,
   periodTotals,
   recentPeriods,
   todayInStockholm,
@@ -68,6 +70,11 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
       shows("balance-history") ? overview.dailyFlow(firstStart) : Promise.resolve([]),
       needsInsights ? computeInsights(env.DB, period, startDay, today, undefined) : Promise.resolve(null),
     ]);
+    // Egna kommande poster (KK-57-C): de som banken inte visat än räknas in i saldot Med preliminära och i Kommande dragningar.
+    const planned = plannedRepository(env.DB);
+    const plannedItems = await planned.list();
+    const links = suggestLinks(plannedItems, await planned.candidates(plannedItems));
+    const plannedSums = plannedByAccount(plannedItems, links);
     const input = { transactions, splits, categories };
     const totals = periodTotals({ ...input, period });
     // Varje huvudkategori räknas en gång, även när både den och underkategorier har budget.
@@ -76,6 +83,8 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
     // En koppling som aldrig blev klar (avbruten med BankID) är ingen bank att visa.
     const connections = allConnections.filter((c) => c.status !== "pending_auth");
     const balances = totalBalances(accounts);
+    // Planerat räknas bara på konton som räknas med och har saldo, som resten av totalen.
+    const plannedTotal = accounts.reduce((sum, a) => (a.included && a.balanceMinor !== null ? sum + (plannedSums.get(a.id) ?? 0) : sum), 0);
     const syncs = connections.flatMap((c) => (c.lastSuccessAt === null ? [] : [c.lastSuccessAt])).sort();
     return json(
       {
@@ -84,7 +93,12 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
         cards: overviewCards,
         balance_minor: totalBalance(accounts),
         // Bokfört och disponibelt (med preliminära) för valet i översikten (KK-56-F, KK-60-A).
-        balances: { booked_minor: balances.bookedMinor, available_minor: balances.availableMinor, pending_minor: balances.pendingMinor },
+        balances: {
+          booked_minor: balances.bookedMinor,
+          available_minor: balances.availableMinor + plannedTotal,
+          pending_minor: balances.pendingMinor,
+          planned_minor: plannedTotal,
+        },
         income_minor: totals.incomeMinor,
         expense_minor: totals.expenseMinor,
         net_minor: totals.netMinor,
@@ -104,9 +118,15 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
         ...(insights !== null && shows("comparison") ? { anomalies: insights.anomalies } : {}),
         ...(insights !== null && shows("upcoming")
           ? {
-              upcoming: insights.recurring
-                .filter((r) => r.next_expected >= today && r.next_expected <= addDays(today, UPCOMING_DAYS))
-                .map((r) => ({ name: r.name, interval: r.interval, amount_minor: r.amount_minor, next_expected: r.next_expected, yearly_minor: r.yearly_minor })),
+              upcoming: [
+                ...insights.recurring
+                  .filter((r) => r.next_expected >= today && r.next_expected <= addDays(today, UPCOMING_DAYS))
+                  .map((r) => ({ name: r.name, interval: r.interval, amount_minor: r.amount_minor, next_expected: r.next_expected, yearly_minor: r.yearly_minor, planned: false, overdue: false })),
+                // Egna kommande utgifter som banken inte visat än, även de som är försenade (KK-57-C).
+                ...plannedItems
+                  .filter((i) => i.amountMinor < 0 && !links.has(i.id) && i.date <= addDays(today, UPCOMING_DAYS))
+                  .map((i) => ({ name: i.text === "" ? "Planerad post" : i.text, interval: "once", amount_minor: -i.amountMinor, next_expected: i.date, yearly_minor: 0, planned: true, overdue: i.date < today })),
+              ].sort((a, b) => a.next_expected.localeCompare(b.next_expected) || a.name.localeCompare(b.name, "sv")),
             }
           : {}),
         ...(insights !== null && shows("largest") ? { largest: { expenses: insights.top_expenses, categories: insights.top_categories.slice(0, 5) } } : {}),
@@ -114,7 +134,17 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
         // Uteslutna konton listas inte, så listan summerar till saldot (KK-38-A, KK-53-D). Rollen visar bufferten för sig.
         accounts: accounts.filter((a) => a.included).map((a) => {
           const own = a.balanceMinor === null ? null : accountBalances({ amountMinor: a.balanceMinor, type: a.balanceType }, [a.pendingMinor]);
-          return { id: a.id, name: a.name, bank: a.bank, role: a.role, balance_minor: a.balanceMinor, booked_minor: own?.bookedMinor ?? null, available_minor: own?.availableMinor ?? null };
+          const plannedMinor = plannedSums.get(a.id) ?? 0;
+          return {
+            id: a.id,
+            name: a.name,
+            bank: a.bank,
+            role: a.role,
+            balance_minor: a.balanceMinor,
+            booked_minor: own?.bookedMinor ?? null,
+            available_minor: own === null ? null : own.availableMinor + plannedMinor,
+            planned_minor: own === null ? null : plannedMinor,
+          };
         }),
         connections: connections.map((c) => ({
           id: c.id,

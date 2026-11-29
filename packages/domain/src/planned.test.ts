@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOverdue, plannedMatches, suggestLinks, validatePlanned, type BankCandidate, type PlannedItem } from "./planned.ts";
+import { isOverdue, plannedByAccount, plannedMatches, suggestLinks, validatePlanned, type BankCandidate, type PlannedItem } from "./planned.ts";
 
 const item = (over: Partial<PlannedItem> = {}): PlannedItem => ({
   id: "p1",
@@ -124,5 +124,24 @@ describe("en planerad post kontrolleras (KK-57-A)", () => {
     expect(validatePlanned({ ...ok, amountMinor: 10 ** 11 }).amountMinor).toBe(10 ** 11);
     expect(validatePlanned({ ...ok, amountMinor: -(10 ** 11) }).amountMinor).toBe(-(10 ** 11));
     expect(validatePlanned({ ...ok, text: "x".repeat(80) }).text).toHaveLength(80);
+  });
+});
+
+describe("planerat i saldot (KK-57-C)", () => {
+  it("summerar posterna per konto, in som plus och ut som minus", () => {
+    const sums = plannedByAccount(
+      [item({ id: "a", amountMinor: -120000 }), item({ id: "b", amountMinor: 3361000 }), item({ id: "c", accountId: "a2", amountMinor: -5000 })],
+      new Map(),
+    );
+    expect([...sums]).toEqual([
+      ["a1", 3241000],
+      ["a2", -5000],
+    ]);
+  });
+
+  it("räknar inte en post som banken redan visar, eftersom transaktionen då redan är med i saldot", () => {
+    const sums = plannedByAccount([item({ id: "a", amountMinor: -120000 }), item({ id: "b", amountMinor: -30000 })], new Map([["a", "t1"]]));
+    expect([...sums]).toEqual([["a1", -30000]]);
+    expect(plannedByAccount([], new Map()).size).toBe(0);
   });
 });

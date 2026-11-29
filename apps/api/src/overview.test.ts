@@ -129,6 +129,41 @@ describe("GET /api/overview (KK-17)", () => {
     await db.prepare(`DELETE FROM transactions WHERE id IN ('nf8','nf9','nf10','yr1','yr2')`).run();
   });
 
+  it("räknar in egna kommande poster i saldot Med preliminära och i Kommande dragningar, men inte de som banken redan visar (KK-57-C)", async () => {
+    await db.batch([
+      // En hyra som inte kommit än, en lön, och en post som banken redan visar (ica den 3 nov, 412,50 kr).
+      db.prepare(`INSERT INTO planned_items (id, account_id, date, amount_minor, text) VALUES ('hyra', 'acc_1', '2026-11-28', -120000, 'Hyra')`),
+      db.prepare(`INSERT INTO planned_items (id, account_id, date, amount_minor, text) VALUES ('lon', 'acc_1', '2026-11-20', 3000000, 'Lön')`),
+      db.prepare(`INSERT INTO planned_items (id, account_id, date, amount_minor, category_id) VALUES ('ica', 'acc_1', '2026-11-04', -41000, 'mat-livsmedel')`),
+      db.prepare(`INSERT INTO planned_items (id, account_id, date, amount_minor, text) VALUES ('for-sent', 'acc_1', '2026-12-31', -999, 'Långt fram')`),
+      db.prepare(`INSERT INTO planned_items (id, account_id, date, amount_minor, text) VALUES ('konto-utan-saldo', 'acc_3', '2026-11-25', -5000, 'Kort')`),
+    ]);
+    const body = await (await call("/api/overview")).json<{
+      balances: { booked_minor: number; available_minor: number; planned_minor: number };
+      accounts: { id: string; available_minor: number | null; planned_minor: number | null }[];
+      upcoming: { name: string; planned: boolean; overdue: boolean; amount_minor: number; next_expected: string; interval: string }[];
+    }>();
+    // Hyran och lönen räknas, ica gör det inte eftersom banken redan visar den, och kontot utan saldo räknas inte.
+    expect(body.balances.planned_minor).toBe(-120000 + 3000000 - 999);
+    expect(body.balances.available_minor).toBe(12231240 - 120000 + 3000000 - 999);
+    expect(body.accounts.find((a) => a.id === "acc_1")).toMatchObject({ planned_minor: -120000 + 3000000 - 999, available_minor: 4831240 - 120000 + 3000000 - 999 });
+    expect(body.accounts.find((a) => a.id === "acc_3")).toMatchObject({ planned_minor: null, available_minor: null });
+    // Bara utgifter, inom 30 dagar och som banken inte visat, i datumordning. Ingen av dem är försenad idag (15 nov). Ett konto utan
+    // saldo hör till listan även om det inte räknas i saldot.
+    expect(body.upcoming.filter((u) => u.planned)).toEqual([
+      { name: "Kort", interval: "once", amount_minor: 5000, next_expected: "2026-11-25", yearly_minor: 0, planned: true, overdue: false },
+      { name: "Hyra", interval: "once", amount_minor: 120000, next_expected: "2026-11-28", yearly_minor: 0, planned: true, overdue: false },
+    ]);
+    await db.prepare(`DELETE FROM planned_items`).run();
+  });
+
+  it("en försenad planerad utgift visas först i Kommande dragningar och är markerad", async () => {
+    await db.prepare(`INSERT INTO planned_items (id, account_id, date, amount_minor, text) VALUES ('sen', 'acc_1', '2026-11-10', -7000, '')`).run();
+    const { upcoming } = await (await call("/api/overview")).json<{ upcoming: { name: string; overdue: boolean; next_expected: string }[] }>();
+    expect(upcoming[0]).toMatchObject({ name: "Planerad post", overdue: true, next_expected: "2026-11-10" });
+    await db.prepare(`DELETE FROM planned_items`).run();
+  });
+
   it("räknar inte insikterna när inget av korten som behöver dem visas (KK-61-D)", async () => {
     const standard = (await settingsRepository(db).get()).overviewCards;
     await settingsRepository(db).setOverviewCards(standard.map((c) => (["comparison", "upcoming", "largest"].includes(c.id) ? { ...c, visible: false } : c)));
@@ -154,7 +189,7 @@ describe("GET /api/overview (KK-17)", () => {
     expect({ ...body, trend: undefined, accounts: undefined, buffer: undefined, cards: undefined, spending_by_category: undefined, balance_history: undefined, anomalies: undefined, upcoming: undefined, largest: undefined }).toEqual({
       period: { key: "2026-11", start: "2026-11-01", end: "2026-11-30" },
       balance_minor: 12231240,
-      balances: { booked_minor: 12231240, available_minor: 12231240, pending_minor: 0 },
+      balances: { booked_minor: 12231240, available_minor: 12231240, pending_minor: 0, planned_minor: 0 },
       income_minor: 4125000,
       expense_minor: 51250,
       net_minor: 4073750,
@@ -202,9 +237,9 @@ describe("GET /api/overview (KK-17)", () => {
     const body = await (await call("/api/overview")).json<Overview>();
     await db.prepare(`UPDATE accounts SET role = 'spending' WHERE id = 'acc_2'`).run();
     expect(body.accounts).toEqual([
-      { id: "acc_3", name: "Kort", bank: "Skandia", role: "spending", balance_minor: null, booked_minor: null, available_minor: null },
-      { id: "acc_2", name: "Spar", bank: "Skandia", role: "buffer", balance_minor: 7400000, booked_minor: 7400000, available_minor: 7400000 },
-      { id: "acc_1", name: "Vardag", bank: "Skandia", role: "spending", balance_minor: 4831240, booked_minor: 4831240, available_minor: 4831240 },
+      { id: "acc_3", name: "Kort", bank: "Skandia", role: "spending", balance_minor: null, booked_minor: null, available_minor: null, planned_minor: null },
+      { id: "acc_2", name: "Spar", bank: "Skandia", role: "buffer", balance_minor: 7400000, booked_minor: 7400000, available_minor: 7400000, planned_minor: 0 },
+      { id: "acc_1", name: "Vardag", bank: "Skandia", role: "spending", balance_minor: 4831240, booked_minor: 4831240, available_minor: 4831240, planned_minor: 0 },
     ]);
     expect(body.balance_minor).toBe(7400000 + 4831240);
   });
@@ -226,7 +261,7 @@ describe("GET /api/overview (KK-17)", () => {
     ]);
     const body = await (await call("/api/overview")).json<Overview & { accounts: Record<string, unknown>[] }>();
     await db.batch([db.prepare(`DELETE FROM transactions WHERE id LIKE 'p-%'`), db.prepare(`UPDATE accounts SET balance_type = NULL`)]);
-    expect(body["balances"]).toEqual({ booked_minor: 4831240 + 7500000, available_minor: 4809990 + 7400000, pending_minor: -121250 });
+    expect(body["balances"]).toEqual({ booked_minor: 4831240 + 7500000, available_minor: 4809990 + 7400000, pending_minor: -121250, planned_minor: 0 });
     expect(body.accounts.map(({ id, booked_minor, available_minor }) => ({ id, booked_minor, available_minor }))).toEqual([
       { id: "acc_3", booked_minor: null, available_minor: null },
       { id: "acc_2", booked_minor: 7500000, available_minor: 7400000 },

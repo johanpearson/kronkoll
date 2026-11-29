@@ -234,6 +234,7 @@ export { balanceHistory, type BalancePoint, type DailyFlow } from "./balance-his
 export { excludedAccountSources, type ExcludedOutgoing, type IncomeSourceCandidate } from "./income-sources.ts";
 export {
   isOverdue,
+  plannedByAccount,
   PLANNED_AMOUNT_TOLERANCE_PERCENT,
   PLANNED_WINDOW_DAYS,
   plannedMatches,
