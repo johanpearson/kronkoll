@@ -12,11 +12,23 @@ test("översikten visar periodens saldo, saldo per konto, in, ut och kvar att sp
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { name: "Översikt" })).toBeVisible();
   await expect(main).toContainText("November");
-  await expect(main.getByRole("definition")).toHaveText(["48 312,40 kr", "41 250,00 kr", "23 418,00 kr"]);
-  await expect(main.getByRole("term").first()).toHaveText("Saldo (2 av 3 konton)");
+  // Bokfört först (KK-60-A): Vardag räknas som Inkomst/Utgift och Sparkonto som Buffert.
+  await expect(main.getByRole("radio", { name: "Bokfört" })).toBeChecked();
+  await expect(main).toContainText("Inkomst/Utgift");
+  await expect(main).toContainText("Buffert");
+  await expect(main).toContainText("Saldo saknas för 1 av 3 konton");
+  const period = main.getByRole("list", { name: "Periodens in och ut" }).getByRole("listitem");
+  await expect(period).toHaveText(["In41 250,00 kr", "Ut23 418,00 kr"]);
   const accounts = main.getByRole("list", { name: "Konton" }).getByRole("listitem");
   await expect(accounts).toContainText(["Vardag", "Sparkonto ••7712", "Kort ••1190"]);
   await expect(accounts).toContainText(["18 527,90 kr", "29 784,50 kr", "Saldo saknas"]);
+  // Med preliminära räknas saldot om och skillnaden står i text, och valet finns kvar efter omladdning (KK-60).
+  await main.getByRole("radio", { name: "Med preliminära" }).click();
+  await expect(main).toContainText("18 115,40 kr");
+  await expect(main).toContainText("−412,50 kr preliminärt");
+  await expect(accounts.first()).toContainText("18 115,40 kr");
+  await page.reload();
+  await expect(page.getByRole("main").getByRole("radio", { name: "Med preliminära" })).toBeChecked();
   await expect(main).toContainText("8 582,00 kr");
   await expect(main).toContainText("73 % av periodens budget är använd");
 });

@@ -1,6 +1,6 @@
-// Översikten (#31, KK-17, KK-7-C, KK-8-A, KK-38): saldo totalt och per konto, periodens in och ut, kvar att spendera, trenden för
-// tolv perioder och när synken senast gick, med knappen Synka nu. Utan bank visas en välkomstsida.
-// Siffrorna räknas i API:t (GET /api/overview); vyn visar dem bara.
+// Översikten (#31, KK-17, KK-7-C, KK-8-A, KK-38) i ny design (#254, KK-60): saldot överst med en kontroll för Bokfört eller Med
+// preliminära, saldo per konto med roll, periodens in och ut, kvar att spendera (bara med budget, KK-17-B) och trenden för tolv
+// perioder. Utan bank visas en välkomstsida. Siffrorna kommer från API:t (GET /api/overview); vyn väljer bara vilket saldo som visas.
 import { formatSek } from "@kronkoll/domain";
 import { Settings } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -9,6 +9,15 @@ import { IconButton } from "../icon-button.tsx";
 import { Link, navigate } from "../router.tsx";
 import { SyncStatus } from "../sync/SyncStatus.tsx";
 import { toPeriod, type Period } from "../transactions/TransactionsView.tsx";
+import { CountUp } from "../ui/charts/CountUp.tsx";
+import { Chip } from "../ui/Chip.tsx";
+import { List, ListRow } from "../ui/ListRow.tsx";
+import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { Card, EmptyState, Skeleton } from "../ui/Surface.tsx";
+import { balanceTotals, saveBalanceMode, shownBalance, storedBalanceMode, type BalanceAccount, type BalanceMode } from "./balance.ts";
+
+/** Bytet av saldo ska kännas direkt (KK-60-C, KK-65-B). */
+const SWITCH_MS = 250;
 
 /** Varning när samtycket har så här många dagar kvar eller färre (KK-8-A). */
 const CONSENT_WARNING_DAYS = 14;
@@ -25,17 +34,8 @@ interface Connection {
   readonly consentDaysLeft: number | null;
 }
 
-interface Account {
-  readonly id: string;
-  readonly name: string;
-  readonly bank: string | null;
-  /** Null när banken inte har lämnat något saldo (KK-38-B). */
-  readonly balanceMinor: number | null;
-}
-
 interface Overview {
   readonly period: Period;
-  readonly balanceMinor: number;
   readonly incomeMinor: number;
   readonly expenseMinor: number;
   readonly budgetMinor: number;
@@ -46,7 +46,7 @@ interface Overview {
   /** Satt när service workern visar en sparad kopia utan nät (KK-25-B). */
   readonly offlineSavedAt: string | null;
   readonly connections: readonly Connection[];
-  readonly accounts: readonly Account[];
+  readonly accounts: readonly BalanceAccount[];
   readonly trend: readonly TrendPoint[];
 }
 
@@ -62,7 +62,6 @@ async function fetchOverview(): Promise<Overview | null> {
   const offline = field(body, "offline_saved_at");
   return {
     period,
-    balanceMinor: minor(field(body, "balance_minor")),
     incomeMinor: minor(field(body, "income_minor")),
     expenseMinor: minor(field(body, "expense_minor")),
     budgetMinor: minor(field(body, "budget_minor")),
@@ -77,16 +76,23 @@ async function fetchOverview(): Promise<Overview | null> {
       const id = field(c, "id");
       return { id: typeof id === "string" ? id : "", bank: typeof bank === "string" ? bank : "Banken", consentDaysLeft: typeof days === "number" ? days : null };
     }),
-    accounts: list(field(body, "accounts")).map((a) => {
+    accounts: list(field(body, "accounts")).map((a): BalanceAccount => {
       const id = field(a, "id");
       const name = field(a, "name");
       const bank = field(a, "bank");
       const balance = field(a, "balance_minor");
+      const booked = field(a, "booked_minor");
+      const available = field(a, "available_minor");
+      const role = field(a, "role");
+      const fallback = Number.isSafeInteger(balance) ? (balance as number) : null;
       return {
         id: typeof id === "string" ? id : "",
         name: typeof name === "string" ? name : "Konto",
         bank: typeof bank === "string" ? bank : null,
-        balanceMinor: Number.isSafeInteger(balance) ? (balance as number) : null,
+        role: role === "buffer" ? "buffer" : "spending",
+        // En sparad kopia från före #252 har bara balance_minor. Då visas det för båda lägena.
+        bookedMinor: Number.isSafeInteger(booked) ? (booked as number) : fallback,
+        availableMinor: Number.isSafeInteger(available) ? (available as number) : fallback,
       };
     }),
     trend: list(field(body, "trend")).map((t) => {
@@ -107,7 +113,7 @@ function TrendChart({ trend }: { trend: readonly TrendPoint[] }) {
   const height = 80;
   const bar = (value: number) => Math.round((value / max) * height);
   return (
-    <figure className="card trend">
+    <figure className="trend">
       <figcaption>
         In och ut, {trend.length} perioder
         <span className="legend" aria-hidden="true">
@@ -136,22 +142,69 @@ function TrendChart({ trend }: { trend: readonly TrendPoint[] }) {
   );
 }
 
-function AccountList({ accounts }: { accounts: readonly Account[] }) {
+const ROLE_LABEL = { spending: "Inkomst/Utgift", buffer: "Buffert" } as const;
+
+function AccountList({ accounts, mode }: { accounts: readonly BalanceAccount[]; mode: BalanceMode }) {
   return (
-    <>
-      <h2>Konton</h2>
-      <ul aria-label="Konton">
-        {accounts.map((a) => (
-          <li key={a.id} className="tx">
-            <div className="tx-main">
-              <span className="tx-name">{a.name}</span>
-              <span className="amount">{a.balanceMinor === null ? "Saldo saknas" : formatSek(a.balanceMinor)}</span>
-            </div>
-            {a.bank !== null && <small className="tx-notes">{a.bank}</small>}
-          </li>
-        ))}
-      </ul>
-    </>
+    <Card title="Konton">
+      <List label="Konton">
+        {accounts.map((a) => {
+          const value = shownBalance(a, mode);
+          return (
+            <ListRow
+              key={a.id}
+              label={a.name}
+              detail={
+                <>
+                  {a.bank !== null && <>{a.bank} </>}
+                  <Chip tone={a.role === "buffer" ? "primary" : "neutral"}>{ROLE_LABEL[a.role]}</Chip>
+                </>
+              }
+              value={value === null ? "Saldo saknas" : formatSek(value)}
+            />
+          );
+        })}
+      </List>
+    </Card>
+  );
+}
+
+/** Saldot överst (KK-60-A): Inkomst/Utgift stort, Buffert under, och skillnaden mot bokfört i text när preliminära ingår. */
+function BalanceCard({ accounts, mode, onMode }: { accounts: readonly BalanceAccount[]; mode: BalanceMode; onMode: (mode: BalanceMode) => void }) {
+  const totals = balanceTotals(accounts, mode);
+  let pending = "";
+  if (mode === "available") {
+    pending = totals.pendingMinor === 0 ? "Inga preliminära just nu" : `${totals.pendingMinor > 0 ? "+" : ""}${formatSek(totals.pendingMinor)} preliminärt`;
+  }
+  return (
+    <Card>
+      <SegmentedControl
+        label="Saldo"
+        options={[
+          { value: "booked", label: "Bokfört" },
+          { value: "available", label: "Med preliminära" },
+        ]}
+        value={mode}
+        onChange={onMode}
+      />
+      <div>
+        <p className="ui-caption">Inkomst/Utgift</p>
+        <p className="ui-display">
+          <CountUp valueMinor={totals.spendingMinor} className="ui-amount" durationMs={SWITCH_MS} />
+        </p>
+        {pending !== "" && <p className="ui-body">{pending}</p>}
+      </div>
+      {totals.hasBuffer && (
+        <p className="ui-body">
+          Buffert <CountUp valueMinor={totals.bufferMinor} durationMs={SWITCH_MS} />
+        </p>
+      )}
+      {totals.missing > 0 && (
+        <p className="ui-caption">
+          Saldo saknas för {String(totals.missing)} av {String(accounts.length)} konton, som inte ingår i summorna.
+        </p>
+      )}
+    </Card>
   );
 }
 
@@ -183,10 +236,9 @@ function Welcome() {
   return (
     <main>
       <Header title="Välkommen till Kronkoll" />
-      <section className="card">
-        <p>Koppla ditt första konto för att se saldo, budget och trender. Kronkoll kan bara läsa, aldrig betala.</p>
-        <Link to="/koppla">Koppla bank</Link>
-      </section>
+      <EmptyState title="Koppla ditt första konto" action={<Link to="/koppla">Koppla bank</Link>}>
+        Då ser du saldo, budget och trender. Kronkoll kan bara läsa, aldrig betala.
+      </EmptyState>
     </main>
   );
 }
@@ -196,6 +248,11 @@ type State = { readonly kind: "loading" } | { readonly kind: "error" } | { reado
 export function OverviewView() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [reload, setReload] = useState(0);
+  const [mode, setMode] = useState<BalanceMode>(storedBalanceMode);
+  const chooseMode = (next: BalanceMode) => {
+    setMode(next);
+    saveBalanceMode(next);
+  };
 
   useEffect(() => {
     let current = true;
@@ -207,15 +264,13 @@ export function OverviewView() {
     };
   }, [reload]);
 
-  if (state.kind === "loading") return <main><Header title="Översikt" /><p>Hämtar…</p></main>;
+  if (state.kind === "loading") return <main><Header title="Översikt" /><Skeleton lines={3} /></main>;
   if (state.kind === "error") return <main><Header title="Översikt" /><p role="alert">Det gick inte att hämta översikten. Försök igen om en stund.</p></main>;
   const o = state.overview;
   if (o.connections.length === 0) return <Welcome />;
 
-  const used = o.budgetMinor === 0 ? null : Math.round((o.expenseMinor * 100) / o.budgetMinor);
+  const used = o.budgetMinor === 0 ? 0 : Math.round((o.expenseMinor * 100) / o.budgetMinor);
   const expiring = o.connections.filter((c) => c.consentDaysLeft !== null && c.consentDaysLeft <= CONSENT_WARNING_DAYS);
-  const withBalance = o.accounts.filter((a) => a.balanceMinor !== null).length;
-  const balanceLabel = withBalance === o.accounts.length ? "Saldo" : `Saldo (${String(withBalance)} av ${String(o.accounts.length)} konton)`;
 
   return (
     <main>
@@ -235,43 +290,33 @@ export function OverviewView() {
           <Link to={`/installningar/koppling/${encodeURIComponent(c.id)}`}>Förnya med BankID</Link>
         </p>
       ))}
-      <section className="card">
-        <h2>Kvar att spendera</h2>
-        {o.budgetMinor === 0 ? (
-          <p>
-            Ingen budget för perioden än. <Link to="/budget">Sätt budget</Link>
+      <BalanceCard accounts={o.accounts} mode={mode} onMode={chooseMode} />
+      {o.budgetMinor !== 0 && (
+        <Card title="Kvar att spendera">
+          <p className={o.leftMinor < 0 ? "big-number over" : "big-number"}>
+            {o.leftMinor < 0 ? `Över budget med ${formatSek(-o.leftMinor)}` : formatSek(o.leftMinor)}
           </p>
-        ) : (
-          <>
-            <p className={o.leftMinor < 0 ? "big-number over" : "big-number"}>
-              {o.leftMinor < 0 ? `Över budget med ${formatSek(-o.leftMinor)}` : formatSek(o.leftMinor)}
+          {o.perDayMinor !== null && o.leftMinor > 0 && (
+            <p>
+              ≈ {formatSek(o.perDayMinor)} per dag i {String(o.daysLeft)} dagar
             </p>
-            {o.perDayMinor !== null && o.leftMinor > 0 && (
-              <p>
-                ≈ {formatSek(o.perDayMinor)} per dag i {String(o.daysLeft)} dagar
-              </p>
-            )}
-            <progress className="budget-bar" aria-hidden="true" max={o.budgetMinor} value={Math.min(o.expenseMinor, o.budgetMinor)} />
-            <small>{String(used)} % av periodens budget är använd</small>
-          </>
-        )}
-      </section>
-      <dl className="card stats">
-        <div>
-          <dt>{balanceLabel}</dt>
-          <dd>{formatSek(o.balanceMinor)}</dd>
-        </div>
-        <div>
-          <dt>In</dt>
-          <dd>{formatSek(o.incomeMinor)}</dd>
-        </div>
-        <div>
-          <dt>Ut</dt>
-          <dd>{formatSek(o.expenseMinor)}</dd>
-        </div>
-      </dl>
-      {o.accounts.length > 0 && <AccountList accounts={o.accounts} />}
-      {o.trend.length > 0 && <TrendChart trend={o.trend} />}
+          )}
+          <progress className="budget-bar" aria-hidden="true" max={o.budgetMinor} value={Math.min(o.expenseMinor, o.budgetMinor)} />
+          <small>{String(used)} % av periodens budget är använd</small>
+        </Card>
+      )}
+      <Card title="Den här perioden">
+        <List label="Periodens in och ut">
+          <ListRow label="In" value={formatSek(o.incomeMinor)} />
+          <ListRow label="Ut" value={formatSek(o.expenseMinor)} />
+        </List>
+      </Card>
+      {o.accounts.length > 0 && <AccountList accounts={o.accounts} mode={mode} />}
+      {o.trend.length > 0 && (
+        <Card title="Trend">
+          <TrendChart trend={o.trend} />
+        </Card>
+      )}
       <p>
         <Link to="/insikter">Insikter: avvikelser, återkommande dragningar och största utgifter</Link>
       </p>

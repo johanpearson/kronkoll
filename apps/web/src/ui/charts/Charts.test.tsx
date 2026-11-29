@@ -122,6 +122,26 @@ describe("CountUp (KK-65-B)", () => {
     expect(text(shown)).toBe("10 000,00 kr");
   });
 
+  it("räknar från det som visas till ett nytt värde, och klart inom den tid som anges (KK-60-C)", () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(<CountUp valueMinor={1_000_000} durationMs={250} />);
+    const shown = container.querySelector("[aria-hidden]");
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    rerender(<CountUp valueMinor={800_000} durationMs={250} />);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    const midway = Number((text(shown) ?? "").replace(/[^\d]/gu, "")) / 100;
+    expect(midway).toBeGreaterThan(8_000);
+    expect(midway).toBeLessThan(10_000);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(text(shown)).toBe("8 000,00 kr");
+  });
+
   it("visar beloppet direkt vid minskad rörelse", () => {
     window.matchMedia = vi.fn(() => ({ matches: true }) as MediaQueryList);
     const { container } = render(<CountUp valueMinor={250_00} />);

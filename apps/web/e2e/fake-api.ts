@@ -51,9 +51,9 @@ const OVERVIEW = {
   connections: [{ id: "c1", bank: "Exempelbanken", status: "active", consent_expires_on: "2027-05-01", consent_days_left: 167 }],
   // Ett konto utan saldo, så att axe och Lighthouse även granskar "Saldo saknas" (KK-38-B).
   accounts: [
-    { id: "acc_1", name: "Vardag", bank: "Exempelbanken", balance_minor: 1852790, booked_minor: 1852790, available_minor: 1811540 },
-    { id: "acc_2", name: "Sparkonto ••7712", bank: "Exempelbanken", balance_minor: 2978450, booked_minor: 2978450, available_minor: 2978450 },
-    { id: "acc_3", name: "Kort ••1190", bank: "Exempelbanken", balance_minor: null, booked_minor: null, available_minor: null },
+    { id: "acc_1", name: "Vardag", bank: "Exempelbanken", role: "spending", balance_minor: 1852790, booked_minor: 1852790, available_minor: 1811540 },
+    { id: "acc_2", name: "Sparkonto ••7712", bank: "Exempelbanken", role: "buffer", balance_minor: 2978450, booked_minor: 2978450, available_minor: 2978450 },
+    { id: "acc_3", name: "Kort ••1190", bank: "Exempelbanken", role: "spending", balance_minor: null, booked_minor: null, available_minor: null },
   ],
   trend: [
     { period: "2026-10", income_minor: 3300000, expense_minor: 2900000, net_minor: 400000 },
