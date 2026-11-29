@@ -14,6 +14,7 @@ const account = (over: Partial<BalanceAccount>): BalanceAccount => ({
   role: "spending",
   bookedMinor: 100_000,
   availableMinor: 90_000,
+  plannedMinor: 0,
   ...over,
 });
 
@@ -30,8 +31,17 @@ describe("saldo med och utan preliminära (KK-60)", () => {
       account({ id: "2", bookedMinor: 50_000, availableMinor: 55_000 }),
       account({ id: "3", role: "buffer", bookedMinor: 700_000, availableMinor: 700_000 }),
     ];
-    expect(balanceTotals(accounts, "booked")).toEqual({ spendingMinor: 150_000, bufferMinor: 700_000, hasBuffer: true, pendingMinor: -5_000, counted: 3, missing: 0 });
+    expect(balanceTotals(accounts, "booked")).toEqual({ spendingMinor: 150_000, bufferMinor: 700_000, hasBuffer: true, pendingMinor: -5_000, plannedMinor: 0, counted: 3, missing: 0 });
     expect(balanceTotals(accounts, "available")).toMatchObject({ spendingMinor: 145_000, bufferMinor: 700_000 });
+  });
+
+  it("säger hur mycket av skillnaden som är egna kommande poster, men bara för konton som har saldo (KK-57-C)", () => {
+    const accounts = [
+      account({ id: "1", availableMinor: 90_000 - 120_000, plannedMinor: -120_000 }),
+      account({ id: "2", availableMinor: 100_000, plannedMinor: 40_000 }),
+      account({ id: "3", bookedMinor: null, availableMinor: null, plannedMinor: 0 }),
+    ];
+    expect(balanceTotals(accounts, "available")).toMatchObject({ pendingMinor: -120_000 - 10_000 + 0, plannedMinor: -80_000 });
   });
 
   it("räknar inte konton utan saldo, och säger hur många som saknas (KK-60-D)", () => {
@@ -40,7 +50,7 @@ describe("saldo med och utan preliminära (KK-60)", () => {
   });
 
   it("utan buffertkonto finns ingen buffert att visa", () => {
-    expect(balanceTotals([], "booked")).toEqual({ spendingMinor: 0, bufferMinor: 0, hasBuffer: false, pendingMinor: 0, counted: 0, missing: 0 });
+    expect(balanceTotals([], "booked")).toEqual({ spendingMinor: 0, bufferMinor: 0, hasBuffer: false, pendingMinor: 0, plannedMinor: 0, counted: 0, missing: 0 });
   });
 
   it("sparar valet på enheten och faller tillbaka på Bokfört", () => {

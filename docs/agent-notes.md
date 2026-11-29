@@ -171,6 +171,16 @@ pnpm --filter @kronkoll/<paket> test:coverage
 - Bekräftelser i Budget (Ersätt, Ta bort) är `Dialog` och engångsperioderna `Switch`. När dialogen står uppe finns knappen bakom den kvar i jsdom, så
   tester söker inom dialogen. Toasten läses med `.ui-toasts`, eftersom Skeleton också har `role="status"` medan vyn laddas om efter sparande.
 
+## Egna kommande poster (#260, KK-57)
+
+- Tabellen `planned_items` (0030) och `/api/planned`. Matchningen mot bankens transaktioner (`plannedMatches`, `suggestLinks`) ligger i domänen:
+  samma konto, belopp ±10 %, ±5 dagar och samma kategori eller text. Kopplingen frågar alltid först (ägarens svar), och en post gäller en gång.
+- En post som har ett förslag räknas inte i saldot Med preliminära eller i Kommande dragningar, eftersom transaktionen redan är med
+  (`plannedByAccount`). `/api/overview` ger `planned_minor` per konto och totalt, och `upcoming` har `planned` och `overdue`.
+- I webben visas posterna i gruppen Preliminärt i Transaktioner (`planned/PlannedRows.tsx`) och läggs till i `PlannedSheet`. Alla tester som stubbar
+  Transaktioner måste svara på `/api/planned`, annars räknas anropet som en sida. Fake-API:t har en försenad hyra och ett gym med förslag.
+- Gör till kommande post på en återkommande dragning (KK-57-E) öppnar arket förifyllt, eftersom dragningen inte vet vilket konto den hör till.
+
 ## Kända konton (#249, KK-54)
 
 - Byggt som lån (#257): `known_accounts` (namn, matchningstexter som JSON, kategori) och `transactions.known_account_id`/`known_account_source`
