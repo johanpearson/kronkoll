@@ -172,12 +172,13 @@ describe("budget per huvudkategori, med underkategorier summerade uppåt (KK-20-
         categoryId: "mat",
         budgetMinor: 60000,
         actualMinor: 70000,
+        pendingMinor: 0,
         remainingMinor: -10000,
         percent: 117,
         over: true,
         subcategories: [
-          { categoryId: "mat-livsmedel", budgetMinor: null, actualMinor: 40000, remainingMinor: null, percent: null, over: false },
-          { categoryId: "mat-restaurang-cafe", budgetMinor: null, actualMinor: 25000, remainingMinor: null, percent: null, over: false },
+          { categoryId: "mat-livsmedel", budgetMinor: null, actualMinor: 40000, pendingMinor: 0, remainingMinor: null, percent: null, over: false },
+          { categoryId: "mat-restaurang-cafe", budgetMinor: null, actualMinor: 25000, pendingMinor: 0, remainingMinor: null, percent: null, over: false },
         ],
       },
     ]);
@@ -191,8 +192,8 @@ describe("budget per huvudkategori, med underkategorier summerade uppåt (KK-20-
     ]).groups;
     expect(mat).toMatchObject({ categoryId: "mat", budgetMinor: 40000, actualMinor: 40000, percent: 100, over: false });
     expect(mat?.subcategories).toEqual([
-      { categoryId: "mat-livsmedel", budgetMinor: 30000, actualMinor: 40000, remainingMinor: -10000, percent: 133, over: true },
-      { categoryId: "mat-restaurang-cafe", budgetMinor: 10000, actualMinor: 0, remainingMinor: 10000, percent: 0, over: false },
+      { categoryId: "mat-livsmedel", budgetMinor: 30000, actualMinor: 40000, pendingMinor: 0, remainingMinor: -10000, percent: 133, over: true },
+      { categoryId: "mat-restaurang-cafe", budgetMinor: 10000, actualMinor: 0, pendingMinor: 0, remainingMinor: 10000, percent: 0, over: false },
     ]);
   });
 
@@ -234,5 +235,39 @@ describe("budget per huvudkategori, med underkategorier summerade uppåt (KK-20-
 
   it("utan budget och utgifter blir det inga grupper", () => {
     expect(groups([], []).groups).toEqual([]);
+  });
+});
+
+describe("den preliminära delen av utfallet per huvudkategori (KK-56-D, KK-66-C)", () => {
+  const lines = [{ categoryId: "mat", amountMinor: 100000 }];
+  const group = (transactions: BudgetTransaction[], splits = new Map<string, SplitPart[]>()) =>
+    budgetByMainCategory({ period: NOVEMBER, transactions, splits, categories, lines });
+
+  it("är bara preliminära transaktioner, summerade uppåt från underkategorierna", () => {
+    const result = group([
+      tx({ amountMinor: -30000 }),
+      tx({ amountMinor: -12000, status: "pending" }),
+      tx({ amountMinor: -3000, status: "pending", categoryId: "mat-restaurang-cafe" }),
+      tx({ amountMinor: -777, status: "removed" }),
+    ]);
+    const mat = result.groups.find((g) => g.categoryId === "mat");
+    expect(mat).toMatchObject({ actualMinor: 45000, pendingMinor: 15000 });
+    expect(mat?.subcategories.map((s) => [s.categoryId, s.actualMinor, s.pendingMinor])).toEqual([
+      ["mat-livsmedel", 42000, 12000],
+      ["mat-restaurang-cafe", 3000, 3000],
+    ]);
+  });
+
+  it("är noll utan preliminära, och gäller även okategoriserat", () => {
+    expect(group([tx({ amountMinor: -500 })]).groups[0]?.pendingMinor).toBe(0);
+    const result = group([tx({ amountMinor: -900, categoryId: null, status: "pending" }), tx({ amountMinor: -100, categoryId: null })]);
+    expect(result.uncategorizedMinor).toBe(1000);
+    expect(result.uncategorizedPendingMinor).toBe(900);
+  });
+
+  it("följer uppdelningar och räknar inte interna överföringar", () => {
+    const split = new Map<string, SplitPart[]>([["delad", [{ categoryId: "mat-livsmedel", amountMinor: -6000 }, { categoryId: "mat-restaurang-cafe", amountMinor: -4000 }]]]);
+    const result = group([tx({ id: "delad", amountMinor: -10000, status: "pending", categoryId: null }), tx({ amountMinor: -9999, status: "pending", internal: true })], split);
+    expect(result.groups.find((g) => g.categoryId === "mat")).toMatchObject({ actualMinor: 10000, pendingMinor: 10000 });
   });
 });

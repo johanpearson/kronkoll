@@ -200,6 +200,7 @@ export async function useFakeApi(
       return {
         category_id: categoryId,
         actual_minor: actual,
+        pending_minor: key === "2026-11" && categoryId === "mat" ? 41250 : 0,
         budget_minor: planned,
         remaining_minor: planned === null ? null : planned - actual,
         percent: planned === null ? null : Math.round((actual / planned) * 100),
@@ -213,6 +214,7 @@ export async function useFakeApi(
       lines,
       groups,
       uncategorized_minor: 0,
+      uncategorized_pending_minor: 0,
       total_budget_minor: total((g) => g.budget_minor),
       total_actual_minor: total((g) => g.actual_minor),
       excluded_internal_minor: 0,

@@ -7,6 +7,8 @@ export interface Figures {
   readonly categoryId: string;
   readonly budgetMinor: number | null;
   readonly actualMinor: number;
+  /** Den del av utfallet som är preliminär (KK-66-C). */
+  readonly pendingMinor: number;
   readonly remainingMinor: number | null;
   readonly percent: number | null;
   readonly over: boolean;
@@ -22,6 +24,7 @@ export interface Budget {
   readonly lines: readonly { readonly categoryId: string; readonly budgetMinor: number }[];
   readonly groups: readonly Group[];
   readonly uncategorizedMinor: number;
+  readonly uncategorizedPendingMinor: number;
   readonly totalBudgetMinor: number;
   readonly totalActualMinor: number;
   readonly excludedInternalMinor: number;
@@ -38,6 +41,7 @@ function toFigures(raw: unknown): Figures | null {
     categoryId,
     budgetMinor: maybe(field(raw, "budget_minor")),
     actualMinor: minor(field(raw, "actual_minor")),
+    pendingMinor: minor(field(raw, "pending_minor")),
     remainingMinor: maybe(field(raw, "remaining_minor")),
     percent: maybe(field(raw, "percent")),
     over: field(raw, "over") === true,
@@ -60,6 +64,7 @@ export async function fetchBudget(key: string, accountIds: readonly string[] = [
       return f ? [{ ...f, subcategories: list(field(raw, "subcategories")).map(toFigures).filter((s): s is Figures => s !== null) }] : [];
     }),
     uncategorizedMinor: minor(field(body, "uncategorized_minor")),
+    uncategorizedPendingMinor: minor(field(body, "uncategorized_pending_minor")),
     totalBudgetMinor: minor(field(body, "total_budget_minor")),
     totalActualMinor: minor(field(body, "total_actual_minor")),
     excludedInternalMinor: minor(field(body, "excluded_internal_minor")),
