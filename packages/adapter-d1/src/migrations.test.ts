@@ -83,7 +83,7 @@ describe("schemat och migreringarna stämmer överens", () => {
 describe("en användare och en inställningsrad (KK-28-A)", () => {
   it("har exakt en inställningsrad med kalendermånad och svensk tid", async () => {
     expect((await db.prepare(`SELECT * FROM settings`).all()).results).toEqual([
-      { id: "settings", budget_period_start_day: 1, timezone: "Europe/Stockholm" },
+      { id: "settings", budget_period_start_day: 1, timezone: "Europe/Stockholm", overview_cards: "[]" },
     ]);
   });
 

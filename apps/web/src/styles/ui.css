@@ -910,3 +910,21 @@ ul.loan-preview-list {
   border: 0;
   box-shadow: none;
 }
+
+/* Anpassa översikten (KK-61-A): en rad per kort med grepp, brytare och flyttknappar. */
+.ui-customize-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+}
+
+.ui-customize-row > .ui-switch {
+  flex: 1;
+}
+
+.ui-customize-grip {
+  flex: none;
+  color: var(--muted);
+  cursor: grab;
+}

@@ -35,7 +35,7 @@ const bufferJson = (b: BufferTotals) => ({ period: b.period, deposited_minor: b.
 export async function getOverview(request: Request, env: { DB: D1Database }, sync: SyncDeps): Promise<Response> {
   const key = new URL(request.url).searchParams.get("period") ?? "current";
   try {
-    const { budgetPeriodStartDay: startDay } = await settingsRepository(env.DB).get();
+    const { budgetPeriodStartDay: startDay, overviewCards } = await settingsRepository(env.DB).get();
     let period: BudgetPeriod;
     try {
       period = key === "current" ? currentBudgetPeriod(sync.clock, startDay) : budgetPeriodForKey(key, startDay);
@@ -67,6 +67,8 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
     return json(
       {
         period,
+        // Korten på översikten i användarens ordning (KK-61-A).
+        cards: overviewCards,
         balance_minor: totalBalance(accounts),
         // Bokfört och disponibelt (med preliminära) för valet i översikten (KK-56-F, KK-60-A).
         balances: { booked_minor: balances.bookedMinor, available_minor: balances.availableMinor, pending_minor: balances.pendingMinor },

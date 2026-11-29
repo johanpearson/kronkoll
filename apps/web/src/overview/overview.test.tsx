@@ -43,15 +43,16 @@ function overview(overrides: Record<string, unknown> = {}) {
 
 const STARTED = "2026-11-15T10:00:00.000Z";
 
-function api(responses: { overview?: () => [number, unknown]; sync?: [number, unknown]; progress?: () => [number, unknown] } = {}) {
-  const calls: { method: string; path: string; csrf: string | null }[] = [];
+function api(responses: { overview?: () => [number, unknown]; sync?: [number, unknown]; progress?: () => [number, unknown]; settings?: [number, unknown] } = {}) {
+  const calls: { method: string; path: string; csrf: string | null; body?: unknown }[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "https://app.test");
-      calls.push({ method: init?.method ?? "GET", path: url.pathname, csrf: new Headers(init?.headers).get("x-kronkoll") });
+      calls.push({ method: init?.method ?? "GET", path: url.pathname, csrf: new Headers(init?.headers).get("x-kronkoll"), ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) as unknown } : {}) });
       const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status }));
       if (url.pathname === "/api/overview") return json(...(responses.overview?.() ?? [200, overview()]));
+      if (url.pathname === "/api/settings" && init?.method === "PATCH") return json(...(responses.settings ?? [200, {}]));
       if (url.pathname === "/api/sync" && init?.method === "POST") return json(...(responses.sync ?? [202, { status: "started", started_at: STARTED }]));
       if (url.pathname === "/api/sync") return json(...(responses.progress?.() ?? [200, { started: 1, running: 0, done: true }]));
       return json(404, { error: "not_found" });
@@ -206,7 +207,7 @@ describe("översikten (#31, KK-17)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Synkstatus" }));
     fireEvent.click(screen.getByRole("button", { name: "Synka nu" }));
     await settle();
-    expect(calls.find((c) => c.method === "POST")).toEqual({ method: "POST", path: "/api/sync", csrf: "1" });
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ method: "POST", path: "/api/sync", csrf: "1" });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_MS * 3);
     });
@@ -236,5 +237,87 @@ describe("översikten (#31, KK-17)", () => {
     api({ overview: () => [503, { error: "unavailable" }] });
     await open();
     expect(screen.getByRole("alert").textContent).toContain("Det gick inte att hämta översikten");
+  });
+});
+
+const card = (id: string, visible = true) => ({ id, visible });
+const headings = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+
+describe("kort som kan döljas och flyttas (KK-61-A)", () => {
+  it("visar korten i den ordning API:t ger, och inte de som är avslagna", async () => {
+    api({ overview: () => [200, overview({ cards: [card("trend"), card("left", false)] })] });
+    await open();
+    expect(headings().filter((h) => h === "Trend in och ut" || h === "Kvar att spendera")).toEqual(["Trend in och ut"]);
+    cleanup();
+    api({ overview: () => [200, overview({ cards: [card("trend"), card("left")] })] });
+    await open();
+    expect(headings().filter((h) => h === "Trend in och ut" || h === "Kvar att spendera")).toEqual(["Trend in och ut", "Kvar att spendera"]);
+  });
+
+  it("utan sparat val visas alla kort i standardordningen", async () => {
+    api();
+    await open();
+    expect(headings().filter((h) => h === "Trend in och ut" || h === "Kvar att spendera")).toEqual(["Kvar att spendera", "Trend in och ut"]);
+  });
+
+  it("Anpassa listar korten, slår av ett och sparar det direkt", async () => {
+    const calls = api();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Anpassa" }));
+    const sheet = screen.getByRole("dialog");
+    const left = within(sheet).getByRole("switch", { name: "Kvar att spendera" });
+    expect(left.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(left);
+    await settle();
+    const patch = calls.find((c) => c.method === "PATCH");
+    expect(patch).toMatchObject({ path: "/api/settings", csrf: "1" });
+    expect((patch?.body as { overview_cards: { id: string; visible: boolean }[] }).overview_cards[0]).toEqual({ id: "left", visible: false });
+    expect(headings()).not.toContain("Kvar att spendera");
+  });
+
+  it("knapparna flyttar ett kort upp och ner, och de yttersta kan inte flyttas ut", async () => {
+    const calls = api();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Anpassa" }));
+    const sheet = screen.getByRole("dialog");
+    expect(within(sheet).getByRole<HTMLButtonElement>("button", { name: "Flytta Kvar att spendera upp" }).disabled).toBe(true);
+    expect(within(sheet).getByRole<HTMLButtonElement>("button", { name: "Flytta Trend in och ut ned" }).disabled).toBe(true);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Flytta Trend in och ut upp" }));
+    await settle();
+    const ids = (calls.find((c) => c.method === "PATCH")?.body as { overview_cards: { id: string }[] }).overview_cards.map((c) => c.id);
+    // Går förbi korten som inte är byggda än.
+    expect(ids.indexOf("trend")).toBeLessThan(ids.indexOf("left"));
+    expect(headings().filter((h) => h === "Trend in och ut" || h === "Kvar att spendera")).toEqual(["Trend in och ut", "Kvar att spendera"]);
+  });
+
+  it("ett kort kan dras till en ny plats", async () => {
+    const calls = api();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Anpassa" }));
+    const rows = within(screen.getByRole("list", { name: "Kort" })).getAllByRole("listitem");
+    fireEvent.dragStart(rows[1] as HTMLElement);
+    fireEvent.drop(rows[0] as HTMLElement);
+    fireEvent.dragOver(rows[0] as HTMLElement);
+    await settle();
+    const ids = (calls.find((c) => c.method === "PATCH")?.body as { overview_cards: { id: string }[] }).overview_cards.map((c) => c.id);
+    expect(ids[0]).toBe("trend");
+    // Att släppa ett kort på sig självt eller utan att ha dragit ändrar ingenting.
+    const before = calls.filter((c) => c.method === "PATCH").length;
+    fireEvent.dragStart(rows[0] as HTMLElement);
+    fireEvent.drop(rows[0] as HTMLElement);
+    fireEvent.dragEnd(rows[0] as HTMLElement);
+    fireEvent.drop(rows[1] as HTMLElement);
+    await settle();
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(before);
+  });
+
+  it("misslyckas sparandet återgår ordningen och det står i arket", async () => {
+    api({ settings: [503, { error: "unavailable" }] });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Anpassa" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("switch", { name: "Kvar att spendera" }));
+    await settle();
+    expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toBe("Det gick inte att spara. Försök igen.");
+    expect(within(screen.getByRole("dialog")).getByRole("switch", { name: "Kvar att spendera" }).getAttribute("aria-checked")).toBe("true");
   });
 });

@@ -33,6 +33,26 @@ test("översikten visar periodens saldo, saldo per konto, in, ut och kvar att sp
   await expect(main).toContainText("73 % av periodens budget är använd");
 });
 
+test("Anpassa döljer och flyttar kort på översikten, och valet finns kvar efter omladdning (KK-61-A)", async ({ page }) => {
+  await useFakeApi(page);
+  await page.goto("/");
+  const main = page.getByRole("main");
+  const titles = () => main.getByRole("heading", { level: 2 }).filter({ hasText: /^(Kvar att spendera|Trend in och ut)$/u }).allTextContents();
+  await expect(main.getByRole("heading", { name: "Kvar att spendera" })).toBeVisible();
+  expect(await titles()).toEqual(["Kvar att spendera", "Trend in och ut"]);
+
+  await main.getByRole("button", { name: "Anpassa" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "Flytta Trend in och ut upp" }).click();
+  await sheet.getByRole("switch", { name: "Kvar att spendera" }).click();
+  await sheet.getByRole("button", { name: "Stäng" }).click();
+  await expect(main.getByRole("heading", { name: "Kvar att spendera" })).toHaveCount(0);
+
+  await page.reload();
+  await expect(main.getByRole("heading", { name: "Trend in och ut" })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Kvar att spendera" })).toHaveCount(0);
+});
+
 test("kategorisera med Gör alltid så skapar en regel som även tar tidigare köp (V-e2e-categorize)", async ({ page }) => {
   await useFakeApi(page);
   await page.goto("/");

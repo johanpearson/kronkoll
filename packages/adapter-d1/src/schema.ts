@@ -40,6 +40,8 @@ export const settings = sqliteTable(
     id: text("id").primaryKey().default("settings"),
     budgetPeriodStartDay: integer("budget_period_start_day").notNull().default(1),
     timezone: text("timezone").notNull().default("Europe/Stockholm"),
+    /** Korten på Översikt som JSON: [{"id":"left","visible":true}, …]. Tom lista betyder standard (KK-61-A). */
+    overviewCards: text("overview_cards").notNull().default("[]"),
   },
   () => [
     check("settings_single_row", sql`id = 'settings'`),

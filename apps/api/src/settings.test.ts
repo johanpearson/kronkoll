@@ -26,7 +26,10 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await settingsRepository(db).setBudgetPeriodStartDay(1);
+  await settingsRepository(db).setOverviewCards([]);
 });
+
+const STANDARD_CARDS = ["left", "categories", "balance-history", "comparison", "upcoming", "largest", "buffer", "trend"].map((id) => ({ id, visible: true }));
 
 async function call(method: string, body?: unknown, env: Partial<Env> = {}, csrf = true) {
   const context: RouteContext = {
@@ -47,7 +50,11 @@ describe("GET /api/settings (KK-34)", () => {
   it("ger startdagen och perioden som pågår, kalendermånad som standard", async () => {
     const res = await call("GET");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ budget_period_start_day: 1, current_period: { key: "2026-12", start: "2026-12-01", end: "2026-12-31" } });
+    expect(await res.json()).toEqual({
+      budget_period_start_day: 1,
+      current_period: { key: "2026-12", start: "2026-12-01", end: "2026-12-31" },
+      overview_cards: STANDARD_CARDS,
+    });
   });
 
   it("svarar 503 utan detaljer när databasen inte går att läsa", async () => {
@@ -63,7 +70,11 @@ describe("PATCH /api/settings (KK-34)", () => {
     const res = await call("PATCH", { budget_period_start_day: 25 });
     expect(res.status).toBe(200);
     // 25 dec 2026 är juldagen, så perioden börjar onsdag 23 dec.
-    expect(await res.json()).toEqual({ budget_period_start_day: 25, current_period: { key: "2027-01", start: "2026-12-23", end: "2027-01-24" } });
+    expect(await res.json()).toEqual({
+      budget_period_start_day: 25,
+      current_period: { key: "2027-01", start: "2026-12-23", end: "2027-01-24" },
+      overview_cards: STANDARD_CARDS,
+    });
     expect((await settingsRepository(db).get()).budgetPeriodStartDay).toBe(25);
   });
 
@@ -73,12 +84,33 @@ describe("PATCH /api/settings (KK-34)", () => {
     ["ett decimaltal", { budget_period_start_day: 2.5 }],
     ["en sträng", { budget_period_start_day: "25" }],
     ["inget värde", {}],
+    ["korten som en sträng", { overview_cards: "left" }],
+    ["en ogiltig dag tillsammans med giltiga kort", { budget_period_start_day: 0, overview_cards: [] }],
     ["inte JSON", "{"],
   ])("%s ger 400 och ändrar ingenting", async (_, body) => {
     const res = await call("PATCH", body);
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "invalid_request" });
     expect((await settingsRepository(db).get()).budgetPeriodStartDay).toBe(1);
+  });
+
+  it("sparar korten i användarens ordning, kompletterar det som saknas och släpper okända (KK-61-A)", async () => {
+    const res = await call("PATCH", { overview_cards: [{ id: "trend", visible: false }, { id: "okänd", visible: true }, { id: "left", visible: true }] });
+    expect(res.status).toBe(200);
+    const body = await res.json<{ overview_cards: { id: string; visible: boolean }[]; budget_period_start_day: number }>();
+    expect(body.overview_cards.map((c) => c.id)).toEqual(["trend", "left", "categories", "balance-history", "comparison", "upcoming", "largest", "buffer"]);
+    expect(body.overview_cards[0]).toEqual({ id: "trend", visible: false });
+    expect(body.budget_period_start_day).toBe(1);
+    const again = await (await call("GET")).json<{ overview_cards: unknown }>();
+    expect(again.overview_cards).toEqual(body.overview_cards);
+  });
+
+  it("dag och kort kan ändras i samma anrop", async () => {
+    const res = await call("PATCH", { budget_period_start_day: 10, overview_cards: [{ id: "buffer", visible: false }] });
+    expect(res.status).toBe(200);
+    const settings = await settingsRepository(db).get();
+    expect(settings.budgetPeriodStartDay).toBe(10);
+    expect(settings.overviewCards[0]).toEqual({ id: "buffer", visible: false });
   });
 
   it("kräver CSRF-skydd, och andra metoder ger 405", async () => {

@@ -6,7 +6,7 @@
  * Körningsloggen (sync_runs) hör också hit. Transaktionerna får sitt repository i ett senare steg av synken (#25).
  */
 import type { D1Database } from "@cloudflare/workers-types";
-import { assertMinor, nextConsecutiveFailures, type AccountRole, type ProviderBalance, type SyncRunSummary } from "@kronkoll/domain";
+import { assertMinor, nextConsecutiveFailures, normalizeCardLayout, type AccountRole, type CardSetting, type ProviderBalance, type SyncRunSummary } from "@kronkoll/domain";
 import { and, asc, eq, max } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { decryptSessionId, encryptSessionId, hashIban, maskAccountName, type Keys } from "./crypto.ts";
@@ -15,6 +15,17 @@ import { accounts, bankConnections, settings, syncRuns } from "./schema.ts";
 export interface Settings {
   readonly budgetPeriodStartDay: number;
   readonly timezone: string;
+  /** Korten på Översikt i användarens ordning, alltid kompletta (KK-61-A). */
+  readonly overviewCards: readonly CardSetting[];
+}
+
+/** JSON som inte går att läsa ger standard i stället för ett fel, så att en skadad rad inte stoppar översikten. */
+function parseCards(json: string): CardSetting[] {
+  try {
+    return normalizeCardLayout(JSON.parse(json));
+  } catch {
+    return normalizeCardLayout(null);
+  }
 }
 
 export function settingsRepository(d1: D1Database) {
@@ -23,11 +34,14 @@ export function settingsRepository(d1: D1Database) {
     async get(): Promise<Settings> {
       const row = await db.select().from(settings).get();
       if (!row) throw new Error("Inställningsraden saknas. Har migreringarna körts?");
-      return { budgetPeriodStartDay: row.budgetPeriodStartDay, timezone: row.timezone };
+      return { budgetPeriodStartDay: row.budgetPeriodStartDay, timezone: row.timezone, overviewCards: parseCards(row.overviewCards) };
     },
     async setBudgetPeriodStartDay(day: number): Promise<void> {
       if (!Number.isInteger(day) || day < 1 || day > 28) throw new RangeError("Startdagen måste vara 1–28");
       await db.update(settings).set({ budgetPeriodStartDay: day });
+    },
+    async setOverviewCards(cards: readonly CardSetting[]): Promise<void> {
+      await db.update(settings).set({ overviewCards: JSON.stringify(normalizeCardLayout(cards)) });
     },
   };
 }
