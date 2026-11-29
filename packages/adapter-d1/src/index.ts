@@ -29,3 +29,4 @@ export { knownAccountRepository, type KnownAccountRecord } from "./known-account
 export { loanLinkRepository, type LoanMatching } from "./loan-links.ts";
 export { pushRepository, type PushSubscriptionRecord } from "./push.ts";
 export { insightsRepository, type ChargeRow } from "./insights.ts";
+export { plannedRepository } from "./planned.ts";

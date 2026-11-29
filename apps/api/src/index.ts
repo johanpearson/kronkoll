@@ -17,6 +17,7 @@ import { getIncome, getIncomeMonth } from "./income.ts";
 import { getGuidelines, putGuidelines } from "./guidelines.ts";
 import { getInsights } from "./insights.ts";
 import { getOverview } from "./overview.ts";
+import { answerSuggestion, deletePlanned, listPlanned, putPlanned } from "./planned.ts";
 import { webPushFrom, type PushEnv } from "./notify.ts";
 import { getPushConfig, subscribe, unsubscribe } from "./push.ts";
 import { getSettings, patchSettings } from "./settings.ts";
@@ -224,6 +225,24 @@ async function route(request: Request, env: Env, context: RouteContext, email: s
   if (pathname === "/api/known-accounts") {
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
     return listKnownAccounts(env);
+  }
+
+  const plannedAnswer = /^\/api\/planned\/([A-Za-z0-9_-]{1,64})\/(link|decline)$/u.exec(pathname);
+  if (plannedAnswer?.[1] && plannedAnswer[2]) {
+    if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
+    return answerSuggestion(request, env, plannedAnswer[1], plannedAnswer[2] as "link" | "decline");
+  }
+
+  const plannedMatch = /^\/api\/planned\/([A-Za-z0-9_-]{1,64})$/u.exec(pathname);
+  if (plannedMatch?.[1]) {
+    if (request.method === "PUT") return putPlanned(request, env, context.sync, plannedMatch[1]);
+    if (request.method === "DELETE") return deletePlanned(env, plannedMatch[1]);
+    return json({ error: "method_not_allowed" }, 405, { allow: "PUT, DELETE" });
+  }
+
+  if (pathname === "/api/planned") {
+    if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+    return listPlanned(env, context.sync);
   }
 
   // Före /api/loans/{id}, som annars tolkar "preview" som ett id.
