@@ -191,6 +191,13 @@ pnpm --filter @kronkoll/<paket> test:coverage
 - **Kaskader:** att radera en koppling tar med konton, transaktioner och uppdelningar (`ON DELETE CASCADE`).
   Återhoppet efter BankID får därför **aldrig** radera en koppling som redan har varit aktiv (se #151).
 
+## Egna kommande poster är borttagna (2026-11-29)
+
+- KK-57 ströks av ägaren: koden och API:t är borta, och migrering 0031 släpper tabellen `planned_items` (0030 finns kvar, eftersom den kan vara körd i drift).
+- Preliminära dragningar som sparades som inkomst före teckenrättningen (Skandia skickar PDNG med minustecken och CRDT) ersätts nu direkt av `reconcile`
+  när banken skickar samma post med rätt tecken (steg 3, `hasSignFlippedTwin`), i stället för att leva kvar i tio dagar.
+- Radernas värde (`.ui-row-value`) får högst 60 % av raden och etiketten bryts med `break-word`. Med `overflow-wrap: anywhere` pressades etiketter ihop till ett tecken per rad.
+
 ## Skandias data (Enable Banking)
 
 - Skandia skickar **ingen motpart**. Butiken står i meddelandet (`remittance_information`, sparas som

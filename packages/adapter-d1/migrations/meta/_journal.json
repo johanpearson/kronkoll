@@ -211,6 +211,20 @@
       "when": 1795930464072,
       "tag": "0029_overview_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1795936216466,
+      "tag": "0030_planned_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1795942004225,
+      "tag": "0031_drop_planned_items",
+      "breakpoints": true
     }
   ]
 }

@@ -1185,3 +1185,11 @@ main > .ui-button + *:not(.ui-button) {
 .ui-field {
   min-width: 0;
 }
+
+/* En grupp val inne i ett kort ritar ingen egen ram. */
+.ui-card fieldset.ui-stack {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
