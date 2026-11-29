@@ -27,6 +27,24 @@ export function ringOffset(value: number, total: number, circumference: number):
   return round(circumference * (1 - share));
 }
 
+/**
+ * Staplade staplar: varje kolumn är flera delar som ligger ovanpå varandra nerifrån och upp. Alla kolumner skalas mot den största
+ * summan, om inget annat anges. Negativa delar och nollor blir tomma.
+ */
+export function stackedRects(columns: readonly (readonly number[])[], box: { width: number; height: number; gap: number; max?: number | undefined }): Rect[][] {
+  const totals = columns.map((c) => c.reduce((sum, v) => sum + Math.max(v, 0), 0));
+  const max = box.max ?? Math.max(0, ...totals);
+  const slots = barRects(totals, { ...box, max });
+  return columns.map((column, i) => {
+    let top = box.height;
+    return column.map((value) => {
+      const height = max > 0 ? round((Math.max(value, 0) / max) * box.height) : 0;
+      top = round(top - height);
+      return { x: slots[i]?.x ?? 0, y: top, width: slots[i]?.width ?? 0, height };
+    });
+  });
+}
+
 export interface DonutSegment {
   /** Hur långt streckets synliga del är, i samma enhet som omkretsen. */
   readonly length: number;

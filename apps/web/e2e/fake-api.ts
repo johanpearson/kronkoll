@@ -263,7 +263,7 @@ export async function useFakeApi(
     if (path === "/api/income/2026-10") {
       return [200, { period: "2026-10", items: [
         { id: "lon1", date: "2026-10-26", amount_minor: 3361000, counterparty: "Påhittade Bygg AB", description: "", income_type: "salary", income_source: "learned" },
-        { id: "swish1", date: "2026-10-12", amount_minor: 42000, counterparty: "", description: "Swish från Anna", income_type: null, income_source: "none" },
+        { id: "swish1", date: "2026-10-12", amount_minor: 42000, counterparty: "", description: "Swish från Anna", income_type: null, income_source: "none", from_known_account: "Annas konto", from_excluded_account: null },
       ] }];
     }
     if (path === "/api/income") {

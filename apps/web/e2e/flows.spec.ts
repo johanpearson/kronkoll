@@ -283,8 +283,23 @@ test("se vilka inbetalningar som räknas som inkomst en månad och gå till dem 
   await expect(items.first()).toContainText("Påhittade Bygg AB");
   await expect(items.nth(1)).toContainText("Swish från Anna");
   await expect(items.nth(1)).toContainText("Inte klassad");
-  await items.first().getByRole("link").click();
+  // Var pengarna kom ifrån står som etikett (KK-54).
+  await expect(items.nth(1)).toContainText("Från Annas konto");
+  // Ett tryck öppnar ett ark där typen ändras, och därifrån går det att öppna transaktionen.
+  await items.first().getByRole("button").click();
+  const sheet = page.getByRole("dialog", { name: "Påhittade Bygg AB" });
+  await sheet.getByRole("link", { name: "Öppna transaktionen" }).click();
   await expect(page).toHaveURL(/\/transaktioner\/lon1$/u);
+});
+test("ändra inkomsttypen i arket på Inkomst och se månaden hämtas om (KK-22-A, #258)", async ({ page }) => {
+  await useFakeApi(page);
+  await page.goto("/inkomst");
+  await page.getByRole("button", { name: "Visa det som räknas i oktober 2026" }).click();
+  await page.getByRole("list", { name: "Inbetalningar Oktober 2026" }).getByRole("listitem").first().getByRole("button").click();
+  const sheet = page.getByRole("dialog", { name: "Påhittade Bygg AB" });
+  await sheet.getByLabel("Övrigt").check();
+  await expect(page.locator(".ui-toasts").getByRole("status")).toContainText("Inkomsttypen är sparad.");
+  await expect(sheet).toHaveCount(0);
 });
 test("ändra en inbetalnings inkomsttyp på transaktionens sida (KK-22-A)", async ({ page }) => {
   await useFakeApi(page);

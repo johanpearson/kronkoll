@@ -5,7 +5,9 @@ import { IncomeHistory } from "./IncomeHistory.tsx";
 export function IncomeView() {
   return (
     <main>
-      <h1>Inkomst</h1>
+      <div className="page-header">
+        <h1>Inkomst</h1>
+      </div>
       <IncomeHistory />
     </main>
   );

@@ -12,6 +12,8 @@ interface Common {
   disabled?: boolean;
   /** Något pågår: knappen är låst och säger det till skärmläsare. */
   busy?: boolean;
+  /** Knappen öppnar och stänger något, t.ex. en lista: skärmläsare får veta om det är öppet. */
+  expanded?: boolean;
 }
 
 export function Button(props: Common & { variant?: Variant; icon?: LucideIcon; block?: boolean; children: ReactNode }) {
@@ -24,6 +26,7 @@ export function Button(props: Common & { variant?: Variant; icon?: LucideIcon; b
       className={classes.join(" ")}
       disabled={props.disabled === true || props.busy === true}
       aria-busy={props.busy}
+      aria-expanded={props.expanded}
       onClick={props.onClick}
     >
       {Icon && <Icon aria-hidden="true" size={18} strokeWidth={2} />}

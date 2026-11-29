@@ -23,6 +23,15 @@ describe("Button (KK-65-A)", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
+  it("säger till skärmläsare om den öppnar något, bara när det anges", () => {
+    const { rerender } = render(<Button expanded={false}>Visa</Button>);
+    expect(screen.getByRole("button", { name: "Visa" }).getAttribute("aria-expanded")).toBe("false");
+    rerender(<Button expanded>Visa</Button>);
+    expect(screen.getByRole("button", { name: "Visa" }).getAttribute("aria-expanded")).toBe("true");
+    rerender(<Button>Visa</Button>);
+    expect(screen.getByRole("button", { name: "Visa" }).hasAttribute("aria-expanded")).toBe(false);
+  });
+
   it("är sekundär om inget annat sägs, och kan fylla bredden", () => {
     render(<Button block>Avbryt</Button>);
     expect(screen.getByRole("button", { name: "Avbryt" }).className).toBe("ui-button ui-button-secondary ui-button-block");
