@@ -7,6 +7,7 @@ import { POLL_MS } from "../sync/SyncStatus.tsx";
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
@@ -17,6 +18,7 @@ function overview(overrides: Record<string, unknown> = {}) {
   return {
     period: { key: "2026-11", start: "2026-11-01", end: "2026-11-30" },
     balance_minor: 4831240,
+    balances: { booked_minor: 4831240, available_minor: 4789990, pending_minor: -41250 },
     income_minor: 4125000,
     expense_minor: 2341800,
     net_minor: 1783200,
@@ -28,8 +30,8 @@ function overview(overrides: Record<string, unknown> = {}) {
     last_sync_at: "2026-11-15T05:02:11.000Z",
     connections: [{ bank: "Skandia", status: "active", consent_expires_on: "2027-05-01", consent_days_left: 167 }],
     accounts: [
-      { id: "acc_1", name: "Vardag", bank: "Skandia", balance_minor: 1852790 },
-      { id: "acc_2", name: "Sparkonto ••7712", bank: "Skandia", balance_minor: 2978450 },
+      { id: "acc_1", name: "Vardag", bank: "Skandia", role: "spending", balance_minor: 1852790, booked_minor: 1852790, available_minor: 1811540 },
+      { id: "acc_2", name: "Sparkonto ••7712", bank: "Skandia", role: "buffer", balance_minor: 2978450, booked_minor: 2978450, available_minor: 2978450 },
     ],
     trend: [
       { period: "2026-10", income_minor: 3300000, expense_minor: 2900000, net_minor: 400000 },
@@ -73,15 +75,56 @@ async function open() {
   await settle();
 }
 
-const text = () => screen.getByRole("main").textContent;
+/** Vyns text som en skärmläsare läser den: räknaren visar sitt slutvärde, inte siffran mitt i uppräkningen. */
+const text = () => {
+  const clone = screen.getByRole("main").cloneNode(true) as HTMLElement;
+  clone.querySelectorAll("[aria-hidden=true]").forEach((e) => { e.remove(); });
+  return clone.textContent;
+};
 
 describe("översikten (#31, KK-17)", () => {
-  it("visar periodens namn, saldo, in och ut (KK-17-A)", async () => {
+  it("visar periodens namn, saldot och periodens in och ut (KK-17-A)", async () => {
     api();
     await open();
     expect(screen.getByRole("heading", { name: "Översikt" })).toBeTruthy();
     expect(text()).toContain("November");
-    expect(screen.getAllByRole("definition").map((d) => d.textContent)).toEqual([formatSek(4831240), formatSek(4125000), formatSek(2341800)]);
+    const period = within(screen.getByRole("list", { name: "Periodens in och ut" })).getAllByRole("listitem");
+    expect(period.map((r) => r.textContent)).toEqual([`In${formatSek(4125000)}`, `Ut${formatSek(2341800)}`]);
+  });
+
+  it("visar Inkomst/Utgift stort och Buffert under, bokfört först (KK-60-A)", async () => {
+    api();
+    await open();
+    const balance = screen.getByRole("radiogroup", { name: "Saldo" });
+    expect(within(balance).getByRole("radio", { name: "Bokfört" }).getAttribute("aria-checked")).toBe("true");
+    expect(text()).toContain(`Inkomst/Utgift${formatSek(1852790)}`);
+    expect(text()).toContain(`Buffert ${formatSek(2978450)}`);
+    expect(text()).not.toContain("preliminärt");
+  });
+
+  it("Med preliminära räknar om saldot, visar skillnaden i text och sparar valet (KK-60-A, KK-60-B)", async () => {
+    api();
+    await open();
+    fireEvent.click(screen.getByRole("radio", { name: "Med preliminära" }));
+    expect(text()).toContain(`Inkomst/Utgift${formatSek(1811540)}`);
+    expect(text()).toContain(`${formatSek(-41250)} preliminärt`);
+    expect(window.localStorage.getItem("kronkoll.balance")).toBe("available");
+    // Saldot per konto följer valet.
+    const rows = within(screen.getByRole("list", { name: "Konton" })).getAllByRole("listitem");
+    expect(rows[0]?.textContent).toContain(formatSek(1811540));
+    // Valet finns kvar nästa gång appen öppnas.
+    cleanup();
+    await open();
+    expect(screen.getByRole("radio", { name: "Med preliminära" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("säger när det inte finns några preliminära, och visar ingen buffert utan buffertkonto", async () => {
+    const accounts = [{ id: "acc_1", name: "Vardag", bank: "Skandia", role: "spending", balance_minor: 100000, booked_minor: 100000, available_minor: 100000 }];
+    api({ overview: () => [200, overview({ accounts })] });
+    window.localStorage.setItem("kronkoll.balance", "available");
+    await open();
+    expect(text()).toContain("Inga preliminära just nu");
+    expect(text()).not.toContain("Buffert ");
   });
 
   it("visar kvar att spendera, per dag och hur mycket av budgeten som är använd (KK-17-B)", async () => {
@@ -100,39 +143,51 @@ describe("översikten (#31, KK-17)", () => {
     expect(text()).toContain(formatSek(858200));
   });
 
-  it("över budget står i text, och utan budget finns en länk till Budget", async () => {
+  it("över budget står i text", async () => {
     api({ overview: () => [200, overview({ left_to_spend_minor: -25200, left_per_day_minor: 0 })] });
     await open();
     expect(text()).toContain(`Över budget med ${formatSek(25200)}`);
     expect(text()).not.toContain("per dag");
-    cleanup();
-    api({ overview: () => [200, overview({ budget_minor: 0 })] });
-    await open();
-    expect(screen.getByRole("link", { name: "Sätt budget" }).getAttribute("href")).toBe("/budget");
   });
 
-  it("listar varje konto med namn, bank och saldo under totalsaldot (KK-38-A)", async () => {
+  it("utan budget visas inte kortet Kvar att spendera alls (KK-17-B)", async () => {
+    api({ overview: () => [200, overview({ budget_minor: 0 })] });
+    await open();
+    expect(screen.queryByRole("heading", { name: "Kvar att spendera" })).toBeNull();
+    expect(text()).not.toContain("budget");
+    expect(screen.queryByRole("link", { name: "Sätt budget" })).toBeNull();
+  });
+
+  it("listar varje konto med namn, bank, roll och saldo (KK-38-A, KK-60-B)", async () => {
     api();
     await open();
     const rows = within(screen.getByRole("list", { name: "Konton" })).getAllByRole("listitem");
     expect(rows.map((r) => r.textContent)).toEqual([
-      `Vardag${formatSek(1852790)}Skandia`,
-      `Sparkonto ••7712${formatSek(2978450)}Skandia`,
+      `VardagSkandia Inkomst/Utgift${formatSek(1852790)}`,
+      `Sparkonto ••7712Skandia Buffert${formatSek(2978450)}`,
     ]);
-    expect(screen.getAllByRole("term")[0]?.textContent).toBe("Saldo");
   });
 
-  it("ett konto utan saldo från banken visar Saldo saknas, och totalen säger hur många konton den räknar (KK-38-B)", async () => {
+  it("ett konto utan saldo visar Saldo saknas och räknas inte med, vilket står i text (KK-38-B, KK-60-D)", async () => {
     const accounts = [
-      { id: "acc_1", name: "Vardag", bank: "Skandia", balance_minor: 1852790 },
-      { id: "acc_3", name: "Privat kort", bank: null, balance_minor: null },
+      { id: "acc_1", name: "Vardag", bank: "Skandia", balance_minor: 1852790, booked_minor: 1852790, available_minor: 1852790 },
+      { id: "acc_3", name: "Privat kort", bank: null, balance_minor: null, booked_minor: null, available_minor: null },
     ];
-    api({ overview: () => [200, overview({ balance_minor: 1852790, accounts })] });
+    api({ overview: () => [200, overview({ accounts })] });
     await open();
     const rows = within(screen.getByRole("list", { name: "Konton" })).getAllByRole("listitem");
-    expect(rows[1]?.textContent).toBe("Privat kortSaldo saknas");
-    expect(screen.getAllByRole("term")[0]?.textContent).toBe("Saldo (1 av 2 konton)");
-    expect(screen.getAllByRole("definition")[0]?.textContent).toBe(formatSek(1852790));
+    expect(rows[1]?.textContent).toBe("Privat kortInkomst/UtgiftSaldo saknas");
+    expect(text()).toContain("Saldo saknas för 1 av 2 konton, som inte ingår i summorna.");
+    expect(text()).toContain(`Inkomst/Utgift${formatSek(1852790)}`);
+  });
+
+  it("en sparad kopia utan bokfört och disponibelt visar balance_minor i båda lägena", async () => {
+    const accounts = [{ id: "acc_1", name: "Vardag", bank: "Skandia", balance_minor: 1852790 }];
+    api({ overview: () => [200, overview({ accounts })] });
+    await open();
+    expect(text()).toContain(`Inkomst/Utgift${formatSek(1852790)}`);
+    fireEvent.click(screen.getByRole("radio", { name: "Med preliminära" }));
+    expect(text()).toContain(`Inkomst/Utgift${formatSek(1852790)}`);
   });
 
   it("visar trenden som diagram och samma siffror som text för skärmläsare (KK-17-C)", async () => {
@@ -145,7 +200,7 @@ describe("översikten (#31, KK-17)", () => {
   it("synkstatusen sitter i sidhuvudet, och översikten hämtas om när synken är klar (KK-7-C, KK-64-A)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let fetched = 0;
-    const calls = api({ overview: () => [200, overview({ balance_minor: ++fetched === 1 ? 4831240 : 5000000 })] });
+    const calls = api({ overview: () => [200, overview({ accounts: [{ id: "a", name: "Vardag", bank: null, role: "spending", balance_minor: 1, booked_minor: ++fetched === 1 ? 4831240 : 5000000, available_minor: 1 }] })] });
     await open();
     expect(text()).toContain("Senast synkad 15 nov. 06:02");
     fireEvent.click(screen.getByRole("button", { name: "Synkstatus" }));
@@ -159,7 +214,7 @@ describe("översikten (#31, KK-17)", () => {
     expect(screen.getByRole("button", { name: "Synken är klar" })).toBeTruthy();
     // Ingen notis för synken (KK-64-A).
     expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getAllByRole("definition")[0]?.textContent).toBe(formatSek(5000000));
+    expect(text()).toContain(`Inkomst/Utgift${formatSek(5000000)}`);
   });
 
   it("varnar när samtycket snart går ut, med både bank och dagar (KK-8-A)", async () => {
@@ -173,6 +228,7 @@ describe("översikten (#31, KK-17)", () => {
     api({ overview: () => [200, overview({ connections: [] })] });
     await open();
     expect(screen.getByRole("heading", { name: "Välkommen till Kronkoll" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Koppla ditt första konto" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Koppla bank" }).getAttribute("href")).toBe("/koppla");
   });
 

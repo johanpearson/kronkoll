@@ -146,6 +146,14 @@ pnpm --filter @kronkoll/<paket> test:coverage
   `page.locator(".ui-toasts").getByRole("status")`, annars blir det flera träffar medan listan laddas om.
 - `KnownAccountLink` och `LoanLink` på detaljsidan har fortfarande gamla klasser (`card`, `actions`) och är inte omgjorda.
 
+## Översikten (#254, KK-60)
+
+- Saldot räknas i webben av kontoraderna från `/api/overview` (`overview/balance.ts`): `booked_minor`, `available_minor` och `role`
+  per konto, så Inkomst/Utgift och Buffert summeras var för sig. En sparad kopia från före #252 saknar de fälten och faller
+  tillbaka på `balance_minor`. Valet Bokfört/Med preliminära sparas i `localStorage` (`kronkoll.balance`).
+- `CountUp` räknar visuellt i ett `aria-hidden`-element och har slutvärdet i ett dolt. Enhetstester som läser vyns text ska ta bort
+  `[aria-hidden=true]` först (se `text()` i `overview.test.tsx`), annars dubbleras beloppen. I E2E: matcha på delar av texten.
+
 ## Kända konton (#249, KK-54)
 
 - Byggt som lån (#257): `known_accounts` (namn, matchningstexter som JSON, kategori) och `transactions.known_account_id`/`known_account_source`
