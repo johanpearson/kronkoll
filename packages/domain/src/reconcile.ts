@@ -214,10 +214,24 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     if (changed(before, after)) updated.push(after);
   }
 
-  // 3. Försvunna preliminära i de konton som hämtades.
+  // 3. Försvunna preliminära i de konton som hämtades. En preliminär som sparades med fel tecken (en dragning som
+  // inkomst, före rättningen i adaptern) har fått sin rätta motsvarighet i den här hämtningen. Den tas bort direkt
+  // i stället för att leva kvar som inkomst i tio dagar.
   const fetched = new Set(input.accountIds);
+  const keyOf = (tx: ImportedTransaction | StoredTransaction): string =>
+    keys.get(tx) ?? (tx.counterpartyNorm !== "" ? tx.counterpartyNorm : normalizeCounterparty(tx.description));
+  const hasSignFlippedTwin = (tx: StoredTransaction): boolean =>
+    tx.amountMinor !== 0 &&
+    incoming.some(
+      (other) =>
+        other.status === "pending" &&
+        other.accountId === tx.accountId &&
+        other.amountMinor === -tx.amountMinor &&
+        Math.abs(daysBetween(tx.transactionDate, other.transactionDate)) <= MATCH_WINDOW_DAYS &&
+        keyOf(other) === keyOf(tx),
+    );
   for (const tx of unmatched) {
-    if (tx.status === "pending" && fetched.has(tx.accountId) && daysBetween(tx.lastSeenOn, today) > PENDING_GRACE_DAYS) {
+    if (tx.status === "pending" && fetched.has(tx.accountId) && (daysBetween(tx.lastSeenOn, today) > PENDING_GRACE_DAYS || hasSignFlippedTwin(tx))) {
       updated.push({ ...tx, status: "removed" });
     }
   }

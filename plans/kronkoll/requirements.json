@@ -1142,9 +1142,9 @@
     },
     {
       "id": "KK-57",
-      "title": "Egna kommande poster",
+      "title": "Egna kommande poster (struken 2026-11-29)",
       "normative_strength": "should",
-      "statement": "Användaren kan lägga in egna kommande poster, t.ex. en räkning som dras den 28:e eller en lön som kommer på fredag, som visas tillsammans med bankens preliminära men skiljs från dem. Lägre prioritet än KK-56. (Ägarens önskemål 2026-11-27, #260.)",
+      "statement": "Struken av ägaren 2026-11-29: egna kommande poster är onödiga och tas bort helt ur appen, API:t och databasen. Ursprunglig lydelse: Användaren kan lägga in egna kommande poster, t.ex. en räkning som dras den 28:e eller en lön som kommer på fredag, som visas tillsammans med bankens preliminära men skiljs från dem. Lägre prioritet än KK-56. (Ägarens önskemål 2026-11-27, #260.)",
       "verification_note": "Unit-tester (TDD) för upprepning, matchning mot bankens transaktioner och Försenad; API-test mot lokal D1; E2E av att lägga till en post och koppla den.",
       "acceptance_criteria": [
         {

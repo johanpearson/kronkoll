@@ -45,39 +45,6 @@ test("utgifter per kategori på översikten öppnar Transaktioner filtrerad på 
   await expect(page.getByRole("heading", { name: "Transaktioner", level: 1 })).toBeVisible();
 });
 
-test("lägg till en kommande post, se den som Planerad i Preliminärt och svara på frågan om en koppling (KK-57)", async ({ page }) => {
-  await useFakeApi(page);
-  await page.goto("/transaktioner");
-  const group = page.getByRole("region", { name: "Preliminärt" });
-  // En försenad hyra och en gymavgift som banken redan visar, med en fråga som aldrig svaras på av sig själv.
-  await expect(group.getByRole("listitem").filter({ hasText: "Hyra" })).toContainText("Försenad");
-  await expect(group.getByRole("listitem").filter({ hasText: "Hyra" })).toContainText("Planerad");
-  const ask = group.getByRole("group", { name: "Förslag för Gym" });
-  await expect(ask).toContainText("Liknar GYM AB");
-  await ask.getByRole("button", { name: "Koppla" }).click();
-  await expect(page.locator(".ui-toasts").getByRole("status")).toContainText("Posten är kopplad till transaktionen och borttagen.");
-  await expect(group.getByRole("listitem").filter({ hasText: "Gym" })).toHaveCount(0);
-
-  // En ny post läggs till i ett ark och syns direkt, och finns kvar efter omladdning.
-  await page.getByRole("button", { name: "Lägg till kommande post" }).click();
-  const sheet = page.getByRole("dialog", { name: "Ny kommande post" });
-  await sheet.getByLabel("Belopp").fill("450");
-  await sheet.getByLabel("Datum").fill("2026-12-02");
-  await sheet.getByLabel("Text (valfritt)").fill("Tandläkare");
-  await sheet.getByRole("button", { name: "Spara" }).click();
-  await expect(page.locator(".ui-toasts").getByRole("status")).toContainText("Den kommande posten är sparad.");
-  const dentist = group.getByRole("listitem").filter({ hasText: "Tandläkare" });
-  await expect(dentist).toContainText("Planerad");
-  await expect(dentist).not.toContainText("Försenad");
-  await page.reload();
-  await expect(page.getByRole("region", { name: "Preliminärt" }).getByRole("listitem").filter({ hasText: "Tandläkare" })).toBeVisible();
-
-  // En post tas bort i samma ark.
-  await page.getByRole("region", { name: "Preliminärt" }).getByRole("button", { name: /Tandläkare/u }).click();
-  await page.getByRole("dialog", { name: "Ändra kommande post" }).getByRole("button", { name: "Ta bort" }).click();
-  await expect(page.getByRole("region", { name: "Preliminärt" }).getByRole("listitem").filter({ hasText: "Tandläkare" })).toHaveCount(0);
-});
-
 test("Anpassa döljer och flyttar kort på översikten, och valet finns kvar efter omladdning (KK-61-A)", async ({ page }) => {
   await useFakeApi(page);
   await page.goto("/");
@@ -158,8 +125,7 @@ test("preliminära ligger i en egen grupp överst med summa, och bokförda under
   await useFakeApi(page);
   await page.goto("/transaktioner");
   const group = page.getByRole("region", { name: "Preliminärt" });
-  // Bankens preliminära (59 kr) och de egna kommande posterna: hyran på 9 800 kr räknas, gymmet gör det inte eftersom banken redan visar det.
-  await expect(group.getByRole("heading")).toContainText("3 · −9 859,00 kr");
+  await expect(group.getByRole("heading")).toContainText("1 · −59,00 kr");
   await expect(group).toContainText("Kaffebaren Exempel");
   await expect(group).toContainText("Preliminär");
   // Den preliminära står inte också bland de bokförda.
