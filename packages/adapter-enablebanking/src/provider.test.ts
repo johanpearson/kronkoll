@@ -5,7 +5,7 @@ import { createEnableBankingProvider } from "./provider.ts";
 /** Svar formade som Enable Bankings API, med påhittade värden (KK-13). */
 type Routes = Record<string, unknown>;
 
-function fakeApi(routes: Routes, status = 200) {
+function fakeApi(routes: Routes, status = 200, now?: () => number) {
   const calls: { method: string; url: URL; auth: string | null }[] = [];
   const fetchImpl = (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
@@ -15,7 +15,7 @@ function fakeApi(routes: Routes, status = 200) {
     if (body === undefined) return Promise.resolve(new Response("not found", { status: 404 }));
     return Promise.resolve(new Response(JSON.stringify(body), { status }));
   };
-  const provider = createEnableBankingProvider({ signer: { sign: () => Promise.resolve("jwt-test") }, fetch: fetchImpl });
+  const provider = createEnableBankingProvider({ signer: { sign: () => Promise.resolve("jwt-test") }, fetch: fetchImpl, ...(now ? { now } : {}) });
   return { provider, calls };
 }
 
@@ -237,5 +237,27 @@ describe("tecknet på beloppet", () => {
     const { provider } = fakeApi({ "/accounts/a/transactions": { transactions: [tx(overrides)] } });
     const page = await provider.transactions("a", { dateFrom: "2026-11-01", continuationKey: null });
     expect(page.transactions[0]?.amountMinor).toBe(amountMinor);
+  });
+});
+
+describe("kommande betalningar (preliminära med datum framåt)", () => {
+  const NOW = () => Date.parse("2026-11-29T10:00:00Z");
+  const amountFor = async (overrides: Record<string, unknown>) => {
+    const { provider } = fakeApi({ "/accounts/a/transactions": { transactions: [tx(overrides)] } }, 200, NOW);
+    return (await provider.transactions("a", { dateFrom: "2026-11-01", continuationKey: null })).transactions[0]?.amountMinor;
+  };
+  const credit = { credit_debit_indicator: "CRDT", status: "PDNG", booking_date: null, transaction_amount: { currency: "SEK", amount: "6233.00" } };
+
+  it("en preliminär CRDT med positivt belopp och datum i morgon är en dragning", async () => {
+    expect(await amountFor({ ...credit, transaction_date: "2026-11-30" })).toBe(-623300);
+  });
+
+  it("samma rad med datum idag eller före är en riktig insättning", async () => {
+    expect(await amountFor({ ...credit, transaction_date: "2026-11-29" })).toBe(623300);
+    expect(await amountFor({ ...credit, transaction_date: "2026-11-20" })).toBe(623300);
+  });
+
+  it("en bokförd rad påverkas inte av datumet", async () => {
+    expect(await amountFor({ ...credit, status: "BOOK", transaction_date: "2026-11-30" })).toBe(623300);
   });
 });
