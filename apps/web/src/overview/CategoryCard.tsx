@@ -2,11 +2,10 @@
 // och en rad per huvudkategori. Ett tryck på en rad öppnar Transaktioner filtrerad på kategorin. Raderna är samma uppgifter som
 // diagrammet i text, så diagrammet är dolt för skärmläsare. Kategorinamn är användarens egna och visas som text (KK-30).
 import { formatSek } from "@kronkoll/domain";
-import { useEffect, useState } from "react";
 import { categoryColor, CategoryDot } from "../category-color.tsx";
-import { fetchCategories, NO_CATEGORIES, type Categories } from "../transactions/categories.ts";
 import { chartTiming, useReveal } from "../ui/charts/reveal.ts";
 import { List, ListRow } from "../ui/ListRow.tsx";
+import { useCategories } from "./use-categories.ts";
 
 export interface CategorySpend {
   /** Null för utgifter utan kategori. */
@@ -18,16 +17,7 @@ export interface CategorySpend {
 const SHOWN = 6;
 
 export function CategoryCard({ spending }: { spending: readonly CategorySpend[] }) {
-  const [categories, setCategories] = useState<Categories>(NO_CATEGORIES);
-  useEffect(() => {
-    let current = true;
-    void fetchCategories().then((fetched) => {
-      if (current) setCategories(fetched);
-    });
-    return () => {
-      current = false;
-    };
-  }, []);
+  const categories = useCategories();
   const ref = useReveal<HTMLDivElement>((bar) => {
     for (const [i, segment] of [...bar.children].entries()) {
       segment.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], chartTiming(i * 40));

@@ -15,9 +15,11 @@ import { List, ListRow } from "../ui/ListRow.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Card, EmptyState, Skeleton } from "../ui/Surface.tsx";
-import { BUILT_CARDS, CARD_TITLES, readCards } from "./cards.ts";
+import { BUILT_CARDS, CARD_TITLES, readCards, UPCOMING_DAYS } from "./cards.ts";
 import { CategoryCard, type CategorySpend } from "./CategoryCard.tsx";
+import { BufferCard, type BufferData, type BufferPeriod } from "./BufferCard.tsx";
 import { Customize } from "./Customize.tsx";
+import { ComparisonCard, LargestCard, UpcomingCard, type Anomaly, type Largest, type Upcoming } from "./InsightCards.tsx";
 import { HistoryCard, type BalancePoint } from "./HistoryCard.tsx";
 import { balanceTotals, saveBalanceMode, shownBalance, storedBalanceMode, type BalanceAccount, type BalanceMode } from "./balance.ts";
 
@@ -58,10 +60,22 @@ interface Overview {
   /** Utgifter per huvudkategori och saldo per period. Saknas när kortet är av (KK-61-D). */
   readonly spending: readonly CategorySpend[] | null;
   readonly history: readonly BalancePoint[] | null;
+  readonly anomalies: readonly Anomaly[] | null;
+  readonly upcoming: readonly Upcoming[] | null;
+  readonly largest: Largest | null;
+  readonly buffer: BufferData | null;
 }
 
 const minor = (value: unknown) => (Number.isSafeInteger(value) ? (value as number) : 0);
 const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : []);
+const str = (value: unknown) => (typeof value === "string" ? value : "");
+const optionalId = (value: unknown) => (typeof value === "string" ? value : null);
+const bufferPeriod = (b: unknown): BufferPeriod => ({
+  period: str(field(b, "period")),
+  depositedMinor: minor(field(b, "deposited_minor")),
+  withdrawnMinor: minor(field(b, "withdrawn_minor")),
+  withdrawalCount: minor(field(b, "withdrawal_count")),
+});
 
 async function fetchOverview(): Promise<Overview | null> {
   const { status, body } = await getJson("/api/overview");
@@ -118,6 +132,37 @@ async function fetchOverview(): Promise<Overview | null> {
         availableMinor: Number.isSafeInteger(available) ? (available as number) : fallback,
       };
     }),
+    anomalies: Array.isArray(field(body, "anomalies"))
+      ? list(field(body, "anomalies")).map((a) => ({
+          categoryId: str(field(a, "category_id")),
+          actualMinor: minor(field(a, "actual_minor")),
+          baselineMinor: minor(field(a, "baseline_minor")),
+          diffMinor: minor(field(a, "diff_minor")),
+          pct: Number.isSafeInteger(field(a, "pct")) ? (field(a, "pct") as number) : null,
+        }))
+      : null,
+    upcoming: Array.isArray(field(body, "upcoming"))
+      ? list(field(body, "upcoming")).map((u) => ({
+          name: str(field(u, "name")),
+          yearly: field(u, "interval") === "yearly",
+          amountMinor: minor(field(u, "amount_minor")),
+          nextExpected: str(field(u, "next_expected")),
+          yearlyMinor: minor(field(u, "yearly_minor")),
+        }))
+      : null,
+    largest: field(body, "largest") === undefined || field(body, "largest") === null
+      ? null
+      : {
+          expenses: list(field(field(body, "largest"), "expenses")).map((e) => ({
+            id: str(field(e, "id")),
+            name: str(field(e, "name")),
+            amountMinor: minor(field(e, "amount_minor")),
+            categoryId: optionalId(field(e, "category_id")),
+            split: field(e, "split") === true,
+          })),
+          categories: list(field(field(body, "largest"), "categories")).map((c) => ({ categoryId: optionalId(field(c, "category_id")), amountMinor: minor(field(c, "amount_minor")) })),
+        },
+    buffer: field(body, "buffer") === undefined || field(body, "buffer") === null ? null : { ...bufferPeriod(field(body, "buffer")), trend: list(field(field(body, "buffer"), "trend")).map(bufferPeriod) },
     trend: list(field(body, "trend")).map((t) => {
       const period = field(t, "period");
       return { period: typeof period === "string" ? period : "", incomeMinor: minor(field(t, "income_minor")), expenseMinor: minor(field(t, "expense_minor")) };
@@ -308,6 +353,12 @@ export function OverviewView() {
 
   const used = o.budgetMinor === 0 ? 0 : Math.round((o.expenseMinor * 100) / o.budgetMinor);
   const cards = layout ?? o.cards;
+  // Perioden som pågår och förra, ur trenden (KK-24-B). Utan två perioder finns inget att jämföra.
+  const toTotals = (t: TrendPoint | undefined) => (t === undefined ? undefined : { incomeMinor: t.incomeMinor, expenseMinor: t.expenseMinor });
+  const currentPeriod = toTotals(o.trend.at(-1));
+  const previousPeriod = toTotals(o.trend.at(-2));
+  // Kortet Buffert visas bara när det finns ett buffertkonto (KK-53).
+  const hasBuffer = o.accounts.some((a) => a.role === "buffer");
   const cardNodes: Partial<Record<OverviewCardId, ReactNode>> = {
     left: o.budgetMinor !== 0 ? (
         <Card title={CARD_TITLES.left}>
@@ -331,6 +382,27 @@ export function OverviewView() {
     "balance-history": o.history !== null ? (
       <Card title={CARD_TITLES["balance-history"]}>
         <HistoryCard points={o.history} />
+      </Card>
+    ) : null,
+    comparison:
+      o.anomalies !== null && previousPeriod !== undefined && currentPeriod !== undefined ? (
+        <Card title={CARD_TITLES.comparison}>
+          <ComparisonCard current={currentPeriod} previous={previousPeriod} anomalies={o.anomalies} />
+        </Card>
+      ) : null,
+    upcoming: o.upcoming !== null ? (
+      <Card title={CARD_TITLES.upcoming}>
+        <UpcomingCard upcoming={o.upcoming} days={UPCOMING_DAYS} />
+      </Card>
+    ) : null,
+    largest: o.largest !== null ? (
+      <Card title={CARD_TITLES.largest}>
+        <LargestCard largest={o.largest} />
+      </Card>
+    ) : null,
+    buffer: o.buffer !== null && hasBuffer ? (
+      <Card title={CARD_TITLES.buffer}>
+        <BufferCard buffer={o.buffer} />
       </Card>
     ) : null,
     trend: o.trend.length > 0 ? (

@@ -4,6 +4,7 @@
 // interna överföringar räknas varken som in eller ut.
 import { budgetRepository, categoryRepository, overviewRepository, settingsRepository } from "@kronkoll/adapter-d1";
 import {
+  addDays,
   bufferTotals,
   bufferTrend,
   budgetByMainCategory,
@@ -24,7 +25,11 @@ import {
   type BufferTotals,
   type OverviewCardId,
 } from "@kronkoll/domain";
+import { computeInsights } from "./insights.ts";
 import type { SyncDeps } from "./sync.ts";
+
+/** Så många dagar framåt visas kommande dragningar (KK-61-B kort 5). */
+export const UPCOMING_DAYS = 30;
 
 /** Antal perioder i trenden (KK-17-C). */
 export const TREND_PERIODS = 12;
@@ -52,19 +57,21 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
     const budget = budgetRepository(env.DB);
     const overview = overviewRepository(env.DB);
     // Alla tolv perioders transaktioner i en hämtning, och domänen delar upp dem per period.
-    const [{ transactions, splits }, lines, categories, accounts, allConnections, flows] = await Promise.all([
+    const today = todayInStockholm(sync.clock);
+    const needsInsights = shows("comparison") || shows("upcoming") || shows("largest");
+    const [{ transactions, splits }, lines, categories, accounts, allConnections, flows, insights] = await Promise.all([
       budget.actuals({ key: period.key, start: firstStart, end: period.end }),
       budget.lines(period.key),
       categoryRepository(env.DB).list(),
       overview.accounts(),
       overview.connections(),
       shows("balance-history") ? overview.dailyFlow(firstStart) : Promise.resolve([]),
+      needsInsights ? computeInsights(env.DB, period, startDay, today, undefined) : Promise.resolve(null),
     ]);
     const input = { transactions, splits, categories };
     const totals = periodTotals({ ...input, period });
     // Varje huvudkategori räknas en gång, även när både den och underkategorier har budget.
     const { totalBudgetMinor: budgetMinor } = budgetByMainCategory({ ...input, period, lines });
-    const today = todayInStockholm(sync.clock);
     const left = leftToSpend({ period, today, budgetMinor, actualMinor: totals.expenseMinor });
     // En koppling som aldrig blev klar (avbruten med BankID) är ingen bank att visa.
     const connections = allConnections.filter((c) => c.status !== "pending_auth");
@@ -93,6 +100,16 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
         ...(shows("balance-history")
           ? { balance_history: balanceHistory(balances.bookedMinor, flows, periods, today).map((b) => ({ period: b.period, balance_minor: b.balanceMinor })) }
           : {}),
+        // Insikterna som korten Jämförelse, Kommande dragningar och Största utgifterna behöver (KK-24, KK-61-B), bara de som visas.
+        ...(insights !== null && shows("comparison") ? { anomalies: insights.anomalies } : {}),
+        ...(insights !== null && shows("upcoming")
+          ? {
+              upcoming: insights.recurring
+                .filter((r) => r.next_expected >= today && r.next_expected <= addDays(today, UPCOMING_DAYS))
+                .map((r) => ({ name: r.name, interval: r.interval, amount_minor: r.amount_minor, next_expected: r.next_expected, yearly_minor: r.yearly_minor })),
+            }
+          : {}),
+        ...(insights !== null && shows("largest") ? { largest: { expenses: insights.top_expenses, categories: insights.top_categories.slice(0, 5) } } : {}),
         buffer: { ...bufferJson(bufferTotals(transactions, period)), trend: bufferTrend(transactions, periods).map(bufferJson) },
         // Uteslutna konton listas inte, så listan summerar till saldot (KK-38-A, KK-53-D). Rollen visar bufferten för sig.
         accounts: accounts.filter((a) => a.included).map((a) => {
