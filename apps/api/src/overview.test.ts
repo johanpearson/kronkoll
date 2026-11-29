@@ -100,6 +100,43 @@ describe("GET /api/overview (KK-17)", () => {
     expect(history["2025-12"]).toBe(12231240 - 3573750 + 300000);
   });
 
+  it("ger insikterna som korten Jämförelse, Kommande dragningar och Största utgifterna behöver (KK-24, KK-61-B)", async () => {
+    // Netflix varje månad: nästa dragning väntas 19 nov, inom 30 dagar från 15 nov. Ett årligt abonnemang längre fram räknas inte.
+    const rows: [string, string, string, number][] = [
+      ["nf8", "2026-08-19", "Netflix", -14900],
+      ["nf9", "2026-09-19", "Netflix", -14900],
+      ["nf10", "2026-10-19", "Netflix", -14900],
+      ["yr1", "2025-03-01", "Försäkringen", -120000],
+      ["yr2", "2026-03-01", "Försäkringen", -120000],
+    ];
+    await db.batch(
+      rows.map(([id, date, name, amount]) =>
+        db
+          .prepare(`INSERT INTO transactions (id, account_id, fingerprint, status, last_seen_at, transaction_date, booking_date, amount_minor, counterparty, counterparty_norm, category_source, is_internal_transfer) VALUES (?, 'acc_1', 'fp', 'booked', ?, ?, ?, ?, ?, ?, 'none', 0)`)
+          .bind(id, date, date, date, amount, name, name.toLowerCase()),
+      ),
+    );
+    const body = await (await call("/api/overview")).json<{
+      anomalies: { category_id: string }[];
+      upcoming: { name: string; next_expected: string; interval: string }[];
+      largest: { expenses: { id: string; amount_minor: number }[]; categories: { category_id: string | null }[] };
+    }>();
+    expect(body.upcoming.map((u) => [u.name, u.next_expected, u.interval])).toEqual([["Netflix", "2026-11-19", "monthly"]]);
+    expect(body.largest.expenses[0]).toMatchObject({ id: "ica", amount_minor: 41250 });
+    expect(body.largest.expenses).toHaveLength(2);
+    expect(body.largest.categories.map((c) => c.category_id)).toEqual(["mat", null]);
+    expect(Array.isArray(body.anomalies)).toBe(true);
+    await db.prepare(`DELETE FROM transactions WHERE id IN ('nf8','nf9','nf10','yr1','yr2')`).run();
+  });
+
+  it("räknar inte insikterna när inget av korten som behöver dem visas (KK-61-D)", async () => {
+    const standard = (await settingsRepository(db).get()).overviewCards;
+    await settingsRepository(db).setOverviewCards(standard.map((c) => (["comparison", "upcoming", "largest"].includes(c.id) ? { ...c, visible: false } : c)));
+    const body = await (await call("/api/overview")).json<Record<string, unknown>>();
+    for (const key of ["anomalies", "upcoming", "largest"]) expect(body).not.toHaveProperty(key);
+    await settingsRepository(db).setOverviewCards([]);
+  });
+
   it("räknar inte korten som är avslagna och utelämnar deras fält (KK-61-D)", async () => {
     const standard = (await settingsRepository(db).get()).overviewCards;
     await settingsRepository(db).setOverviewCards(standard.map((c) => (c.id === "categories" || c.id === "balance-history" ? { ...c, visible: false } : c)));
@@ -114,7 +151,7 @@ describe("GET /api/overview (KK-17)", () => {
     const res = await call("/api/overview");
     expect(res.status).toBe(200);
     const body = await res.json<Overview>();
-    expect({ ...body, trend: undefined, accounts: undefined, buffer: undefined, cards: undefined, spending_by_category: undefined, balance_history: undefined }).toEqual({
+    expect({ ...body, trend: undefined, accounts: undefined, buffer: undefined, cards: undefined, spending_by_category: undefined, balance_history: undefined, anomalies: undefined, upcoming: undefined, largest: undefined }).toEqual({
       period: { key: "2026-11", start: "2026-11-01", end: "2026-11-30" },
       balance_minor: 12231240,
       balances: { booked_minor: 12231240, available_minor: 12231240, pending_minor: 0 },

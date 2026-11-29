@@ -3,6 +3,7 @@
 // utgifter per huvudkategori (KK-24-C), och återkommande dragningar de senaste 400 dagarna (KK-24-A).
 // Skandia skickar ingen motpart, så dragningar grupperas på `ruleKey` (motparten, annars meddelandet).
 import { budgetRepository, categoryRepository, insightsRepository, settingsRepository } from "@kronkoll/adapter-d1";
+import type { D1Database } from "@cloudflare/workers-types";
 import {
   addDays,
   addMonths,
@@ -32,6 +33,55 @@ export const previousKey = (key: string, back: number) => {
   return `${String(year)}-${String(month).padStart(2, "0")}`;
 };
 
+/** Insikterna för en period som svarsobjekt (KK-24). Delas av /api/insights och översiktens kort (KK-61). */
+export async function computeInsights(
+  db: D1Database,
+  period: BudgetPeriod,
+  startDay: number,
+  today: string,
+  accountIds: readonly string[] | undefined,
+) {
+  const history = Array.from({ length: HISTORY_PERIODS }, (_, i) => budgetPeriodForKey(previousKey(period.key, i + 1), startDay));
+  const from = addDays(today, -RECURRING_DAYS);
+  const budget = budgetRepository(db);
+  const [categories, current, earlier, charges] = await Promise.all([
+    categoryRepository(db).list(),
+    budget.actuals(period, accountIds),
+    Promise.all(history.map((p) => budget.actuals(p, accountIds))),
+    insightsRepository(db).charges(period.start < from ? period.start : from, period.end > today ? period.end : today, accountIds),
+  ]);
+
+  const input = { period, ...current, categories };
+  const spendingOf = (p: BudgetPeriod, actuals: typeof current) => spendingByCategory({ period: p, ...actuals, categories });
+  const anomalies = spendingAnomalies(spendingOf(period, current), earlier.map((a, i) => spendingOf(history[i] as BudgetPeriod, a)));
+  const names = new Map(charges.map((c) => [c.id, c.counterparty !== "" ? c.counterparty : c.description]));
+  const recurring = recurringCharges(
+    charges.filter((c) => c.date >= from).map((c) => {
+      const group = ruleKey(c);
+      return { ...c, counterpartyNorm: group, counterparty: c.counterparty !== "" ? c.counterparty : group };
+    }),
+    today,
+  );
+
+  return {
+    period,
+    history_periods: history.map((p) => p.key),
+    anomalies: anomalies.map((a) => ({ category_id: a.categoryId, actual_minor: a.actualMinor, baseline_minor: a.baselineMinor, diff_minor: a.diffMinor, pct: a.pct })),
+    recurring: recurring.map((r) => ({
+      name: r.counterparty,
+      interval: r.interval,
+      amount_minor: r.amountMinor,
+      last_date: r.lastDate,
+      next_expected: r.nextExpected,
+      yearly_minor: r.yearlyMinor,
+      occurrences: r.occurrences,
+    })),
+    recurring_yearly_minor: recurring.reduce((sum, r) => sum + r.yearlyMinor, 0),
+    top_expenses: topExpenses(input).map((t) => ({ id: t.id, date: t.date, name: names.get(t.id) ?? "", amount_minor: t.amountMinor, category_id: t.categoryId, split: t.split })),
+    top_categories: spendingByMainCategory(input).map((c) => ({ category_id: c.categoryId, amount_minor: c.amountMinor })),
+  };
+}
+
 export async function getInsights(request: Request, env: { DB: D1Database }, sync: SyncDeps): Promise<Response> {
   const url = new URL(request.url);
   const key = url.searchParams.get("period");
@@ -45,49 +95,7 @@ export async function getInsights(request: Request, env: { DB: D1Database }, syn
     } catch {
       return json({ error: "invalid_request" }, 400);
     }
-    const history = Array.from({ length: HISTORY_PERIODS }, (_, i) => budgetPeriodForKey(previousKey(period.key, i + 1), startDay));
-    const today = todayInStockholm(sync.clock);
-    const from = addDays(today, -RECURRING_DAYS);
-    const budget = budgetRepository(env.DB);
-    const [categories, current, earlier, charges] = await Promise.all([
-      categoryRepository(env.DB).list(),
-      budget.actuals(period, accountIds),
-      Promise.all(history.map((p) => budget.actuals(p, accountIds))),
-      insightsRepository(env.DB).charges(period.start < from ? period.start : from, period.end > today ? period.end : today, accountIds),
-    ]);
-
-    const input = { period, ...current, categories };
-    const spendingOf = (p: BudgetPeriod, actuals: typeof current) => spendingByCategory({ period: p, ...actuals, categories });
-    const anomalies = spendingAnomalies(spendingOf(period, current), earlier.map((a, i) => spendingOf(history[i] as BudgetPeriod, a)));
-    const names = new Map(charges.map((c) => [c.id, c.counterparty !== "" ? c.counterparty : c.description]));
-    const recurring = recurringCharges(
-      charges.filter((c) => c.date >= from).map((c) => {
-        const group = ruleKey(c);
-        return { ...c, counterpartyNorm: group, counterparty: c.counterparty !== "" ? c.counterparty : group };
-      }),
-      today,
-    );
-
-    return json(
-      {
-        period,
-        history_periods: history.map((p) => p.key),
-        anomalies: anomalies.map((a) => ({ category_id: a.categoryId, actual_minor: a.actualMinor, baseline_minor: a.baselineMinor, diff_minor: a.diffMinor, pct: a.pct })),
-        recurring: recurring.map((r) => ({
-          name: r.counterparty,
-          interval: r.interval,
-          amount_minor: r.amountMinor,
-          last_date: r.lastDate,
-          next_expected: r.nextExpected,
-          yearly_minor: r.yearlyMinor,
-          occurrences: r.occurrences,
-        })),
-        recurring_yearly_minor: recurring.reduce((sum, r) => sum + r.yearlyMinor, 0),
-        top_expenses: topExpenses(input).map((t) => ({ id: t.id, date: t.date, name: names.get(t.id) ?? "", amount_minor: t.amountMinor, category_id: t.categoryId, split: t.split })),
-        top_categories: spendingByMainCategory(input).map((c) => ({ category_id: c.categoryId, amount_minor: c.amountMinor })),
-      },
-      200,
-    );
+    return json(await computeInsights(env.DB, period, startDay, todayInStockholm(sync.clock), accountIds), 200);
   } catch {
     return json({ error: "unavailable" }, 503);
   }

@@ -944,3 +944,10 @@ ul.loan-preview-list {
   background: var(--cat);
   transform-origin: left;
 }
+
+.ui-subheading {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}

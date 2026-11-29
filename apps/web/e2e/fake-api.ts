@@ -55,6 +55,16 @@ const OVERVIEW = {
     { id: "acc_2", name: "Sparkonto ••7712", bank: "Exempelbanken", role: "buffer", balance_minor: 2978450, booked_minor: 2978450, available_minor: 2978450 },
     { id: "acc_3", name: "Kort ••1190", bank: "Exempelbanken", role: "spending", balance_minor: null, booked_minor: null, available_minor: null },
   ],
+  buffer: {
+    period: "2026-11",
+    deposited_minor: 200000,
+    withdrawn_minor: 150000,
+    withdrawal_count: 1,
+    trend: [
+      { period: "2026-10", deposited_minor: 100000, withdrawn_minor: 0, withdrawal_count: 0 },
+      { period: "2026-11", deposited_minor: 200000, withdrawn_minor: 150000, withdrawal_count: 1 },
+    ],
+  },
   trend: [
     { period: "2026-10", income_minor: 3300000, expense_minor: 2900000, net_minor: 400000 },
     { period: "2026-11", income_minor: 4125000, expense_minor: 2341800, net_minor: 1783200 },
@@ -165,9 +175,22 @@ export async function useFakeApi(
       ? { balance_history: [{ period: "2026-09", balance_minor: 4200000 }, { period: "2026-10", balance_minor: 4500000 }, { period: "2026-11", balance_minor: 4831240 }] }
       : {}),
   });
+  // Insikterna och bufferten till korten (KK-24, KK-55-A), bara för kort som visas.
+  const insightFields = () => ({
+    ...(shows("comparison") ? { anomalies: [{ category_id: "mat", actual_minor: 1500000, baseline_minor: 1000000, diff_minor: 500000, pct: 50 }] } : {}),
+    ...(shows("upcoming") ? { upcoming: [{ name: "Netflix", interval: "monthly", amount_minor: 14900, next_expected: "2026-11-19", yearly_minor: 178800 }] } : {}),
+    ...(shows("largest")
+      ? {
+          largest: {
+            expenses: [{ id: "lon1", name: "Hyresvärden", amount_minor: 890000, category_id: "boende", split: false }],
+            categories: [{ category_id: "boende", amount_minor: 890000 }],
+          },
+        }
+      : {}),
+  });
   const overview = () =>
     connected
-      ? { ...OVERVIEW, ...extra(), cards, connections: OVERVIEW.connections.map((c) => ({ ...c, consent_days_left: options.consentDaysLeft ?? c.consent_days_left })) }
+      ? { ...OVERVIEW, ...extra(), ...insightFields(), cards, connections: OVERVIEW.connections.map((c) => ({ ...c, consent_days_left: options.consentDaysLeft ?? c.consent_days_left })) }
       : { ...OVERVIEW, cards, connections: [], accounts: [], last_sync_at: null };
 
   const budget = (key: string) => {

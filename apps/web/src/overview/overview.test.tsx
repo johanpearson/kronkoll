@@ -4,6 +4,7 @@ import { formatSek } from "@kronkoll/domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
 import { POLL_MS } from "../sync/SyncStatus.tsx";
+import { difference } from "./InsightCards.tsx";
 
 afterEach(() => {
   cleanup();
@@ -290,7 +291,7 @@ describe("kort som kan döljas och flyttas (KK-61-A)", () => {
     const sheet = screen.getByRole("dialog");
     expect(within(sheet).getByRole<HTMLButtonElement>("button", { name: "Flytta Kvar att spendera upp" }).disabled).toBe(true);
     expect(within(sheet).getByRole<HTMLButtonElement>("button", { name: "Flytta Trend in och ut ned" }).disabled).toBe(true);
-    for (let i = 0; i < 3; i++) fireEvent.click(within(sheet).getByRole("button", { name: "Flytta Trend in och ut upp" }));
+    for (let i = 0; i < 7; i++) fireEvent.click(within(sheet).getByRole("button", { name: "Flytta Trend in och ut upp" }));
     await settle();
     const ids = (calls.filter((c) => c.method === "PATCH").at(-1)?.body as { overview_cards: { id: string }[] }).overview_cards.map((c) => c.id);
     // Går förbi korten som inte är byggda än.
@@ -303,7 +304,7 @@ describe("kort som kan döljas och flyttas (KK-61-A)", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Anpassa" }));
     const rows = within(screen.getByRole("list", { name: "Kort" })).getAllByRole("listitem");
-    fireEvent.dragStart(rows[3] as HTMLElement);
+    fireEvent.dragStart(rows[7] as HTMLElement);
     fireEvent.drop(rows[0] as HTMLElement);
     fireEvent.dragOver(rows[0] as HTMLElement);
     await settle();
@@ -400,6 +401,130 @@ describe("kort: utgifter per kategori och saldo över tid (KK-61-B)", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Anpassa" }));
     const names = within(screen.getByRole("list", { name: "Kort" })).getAllByRole("switch").map((s) => s.textContent);
-    expect(names).toEqual(["Kvar att spendera", "Utgifter per kategori", "Saldo över tid", "Trend in och ut"]);
+    expect(names).toEqual([
+      "Kvar att spendera",
+      "Utgifter per kategori",
+      "Saldo över tid",
+      "Jämfört med förra perioden",
+      "Kommande dragningar",
+      "Största utgifterna",
+      "Buffert",
+      "Trend in och ut",
+    ]);
+  });
+});
+
+describe("kort från insikterna och bufferten (KK-24, KK-55-A, KK-61-B)", () => {
+  const all = ["comparison", "upcoming", "largest", "buffer"].map((id) => card(id));
+  const insights = {
+    anomalies: [
+      { category_id: "mat", actual_minor: 400000, baseline_minor: 250000, diff_minor: 150000, pct: 60 },
+      { category_id: "ny", actual_minor: 90000, baseline_minor: 0, diff_minor: 90000, pct: null },
+    ],
+    upcoming: [{ name: "Netflix", interval: "monthly", amount_minor: 14900, next_expected: "2026-11-19", yearly_minor: 178800 }],
+    largest: {
+      expenses: [
+        { id: "tx1", name: "Hyresvärden AB", amount_minor: 890000, category_id: "boende", split: false },
+        { id: "tx2", name: "", amount_minor: 50000, category_id: null, split: true },
+      ],
+      categories: [{ category_id: "boende", amount_minor: 890000 }, { category_id: null, amount_minor: 50000 }],
+    },
+    buffer: {
+      period: "2026-11",
+      deposited_minor: 200000,
+      withdrawn_minor: 150000,
+      withdrawal_count: 1,
+      trend: [
+        { period: "2026-10", deposited_minor: 100000, withdrawn_minor: 0, withdrawal_count: 0 },
+        { period: "2026-11", deposited_minor: 200000, withdrawn_minor: 150000, withdrawal_count: 1 },
+      ],
+    },
+  };
+  const withAll = () => api({ overview: () => [200, overview({ cards: all, ...insights })] });
+
+  it("jämför perioden med förra i kronor och procent, och visar kategorierna som ökat mest", async () => {
+    withAll();
+    await open();
+    await settle();
+    const rows = within(screen.getByRole("list", { name: "Jämfört med förra perioden" })).getAllByRole("listitem");
+    // Trenden i fixturen: förra 33 000 in och 29 000 ut, nu 41 250 in och 23 418 ut.
+    expect(rows[0]?.textContent).toContain(`+${formatSek(825000)} (+25 %) mot förra`);
+    expect(rows[1]?.textContent).toContain(`${formatSek(-558200)} (−19 %) mot förra`);
+    const increased = within(screen.getByRole("list", { name: "Kategorier som ökat mest" })).getAllByRole("listitem");
+    expect(increased[0]?.textContent).toContain("Mat");
+    expect(increased[0]?.textContent).toContain(`+60 %, +${formatSek(150000)}`);
+    expect(increased[1]?.textContent).toContain(`Ny, +${formatSek(90000)}`);
+    expect(within(increased[0] as HTMLElement).getByRole("link").getAttribute("href")).toBe("/transaktioner?kategori=mat");
+  });
+
+  it("säger när ingen kategori avviker", async () => {
+    api({ overview: () => [200, overview({ cards: all, ...insights, anomalies: [] })] });
+    await open();
+    expect(text()).toContain("Ingen kategori ligger mer än 30 % och 500 kr över snittet");
+  });
+
+  it("jämförelsen kräver två perioder", async () => {
+    api({ overview: () => [200, overview({ cards: all, ...insights, trend: [{ period: "2026-11", income_minor: 1, expense_minor: 1, net_minor: 0 }] })] });
+    await open();
+    expect(headings()).not.toContain("Jämfört med förra perioden");
+  });
+
+  it("listar kommande dragningar med nästa datum och årskostnad, och säger när inga väntas", async () => {
+    withAll();
+    await open();
+    const rows = within(screen.getByRole("list", { name: "Kommande dragningar" })).getAllByRole("listitem");
+    expect(rows[0]?.textContent).toContain("Netflix");
+    expect(rows[0]?.textContent).toContain("Månadsvis · nästa ≈ 19 nov. 2026");
+    expect(rows[0]?.textContent).toContain(`${formatSek(178800)} per år`);
+    expect(text()).toContain(`Ungefär ${formatSek(14900)} de närmaste 30 dagarna.`);
+    cleanup();
+    api({ overview: () => [200, overview({ cards: all, ...insights, upcoming: [] })] });
+    await open();
+    expect(text()).toContain("Inga återkommande dragningar väntas de närmaste 30 dagarna.");
+  });
+
+  it("visar de största utgifterna med länk till transaktionen och de största kategorierna", async () => {
+    withAll();
+    await open();
+    const expenses = within(screen.getByRole("list", { name: "Största utgifter" })).getAllByRole("listitem");
+    expect(within(expenses[0] as HTMLElement).getByRole("link").getAttribute("href")).toBe("/transaktioner/tx1");
+    expect(expenses[1]?.textContent).toContain("Okänd mottagare");
+    expect(expenses[1]?.textContent).toContain("Uppdelad, mest Okategoriserat");
+    const top = within(screen.getByRole("list", { name: "Största kategorier" })).getAllByRole("listitem");
+    expect(top).toHaveLength(2);
+    cleanup();
+    api({ overview: () => [200, overview({ cards: all, ...insights, largest: { expenses: [], categories: [] } })] });
+    await open();
+    expect(text()).toContain("Inga utgifter den här perioden än.");
+  });
+
+  it("visar bufferten: insatt, uttaget, antal uttag och insatt per period (KK-55-A)", async () => {
+    withAll();
+    await open();
+    const rows = within(screen.getByRole("list", { name: "Buffert den här perioden" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([`Insatt${formatSek(200000)}`, `Uttaget1 uttag${formatSek(150000)}`]);
+    expect(screen.getByRole("img", { name: "Insatt på bufferten per period" })).toBeTruthy();
+  });
+
+  it("visar inte bufferten utan buffertkonto, eller korten utan underlag", async () => {
+    const accounts = [{ id: "a", name: "Vardag", bank: null, role: "spending", balance_minor: 1, booked_minor: 1, available_minor: 1 }];
+    api({ overview: () => [200, overview({ cards: all, ...insights, accounts })] });
+    await open();
+    expect(headings()).not.toContain("Buffert");
+    cleanup();
+    api({ overview: () => [200, overview({ cards: all })] });
+    await open();
+    for (const title of ["Jämfört med förra perioden", "Kommande dragningar", "Största utgifterna", "Buffert"]) expect(headings()).not.toContain(title);
+  });
+});
+
+describe("skillnad mot förra perioden", () => {
+  it("anger kronor och procent med riktigt minustecken, och utelämnar procent när förra var noll", () => {
+    expect(difference(125, 100)).toBe(`+${formatSek(25)} (+25 %)`);
+    expect(difference(75, 100)).toBe(`${formatSek(-25)} (−25 %)`);
+    expect(difference(100, 100)).toBe(`${formatSek(0)} (0 %)`);
+    expect(difference(50, 0)).toBe(`+${formatSek(50)}`);
+    // Procent räknas mot beloppets storlek även när förra var negativ.
+    expect(difference(-50, -100)).toBe(`+${formatSek(50)} (+50 %)`);
   });
 });
