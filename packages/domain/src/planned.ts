@@ -5,7 +5,7 @@
  * utan någon transaktion är försenad. Texten är användarens och renderas som text (KK-30).
  */
 import { daysBetween, parseDate } from "./calendar.ts";
-import { assertMinor } from "./money.ts";
+import { assertMinor, sumMinor } from "./money.ts";
 
 /** Så många procent av postens belopp en transaktion får avvika och ändå likna den. */
 export const PLANNED_AMOUNT_TOLERANCE_PERCENT = 10;
@@ -98,4 +98,17 @@ export function validatePlanned(input: Omit<PlannedItem, "declinedIds">): Planne
   const text = input.text.trim();
   if (text.length > MAX_TEXT) throw new RangeError("Texten är för lång");
   return { ...input, text, declinedIds: [] };
+}
+
+/**
+ * Summan av posterna per konto som räknas in i saldot Med preliminära (KK-57-C). En post som banken redan visar, alltså som har ett
+ * förslag på koppling, räknas inte: transaktionen är då redan med i saldot, och posten skulle räknas två gånger.
+ */
+export function plannedByAccount(items: readonly PlannedItem[], suggestions: ReadonlyMap<string, string>): Map<string, number> {
+  const sums = new Map<string, number>();
+  for (const item of items) {
+    if (suggestions.has(item.id)) continue;
+    sums.set(item.accountId, sumMinor([sums.get(item.accountId) ?? 0, item.amountMinor]));
+  }
+  return sums;
 }
