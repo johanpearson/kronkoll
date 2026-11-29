@@ -130,7 +130,6 @@ async function fetchOverview(): Promise<Overview | null> {
         // En sparad kopia från före #252 har bara balance_minor. Då visas det för båda lägena.
         bookedMinor: Number.isSafeInteger(booked) ? (booked as number) : fallback,
         availableMinor: Number.isSafeInteger(available) ? (available as number) : fallback,
-        plannedMinor: minor(field(a, "planned_minor")),
       };
     }),
     anomalies: Array.isArray(field(body, "anomalies"))
@@ -149,8 +148,6 @@ async function fetchOverview(): Promise<Overview | null> {
           amountMinor: minor(field(u, "amount_minor")),
           nextExpected: str(field(u, "next_expected")),
           yearlyMinor: minor(field(u, "yearly_minor")),
-          planned: field(u, "planned") === true,
-          overdue: field(u, "overdue") === true,
         }))
       : null,
     largest: field(body, "largest") === undefined || field(body, "largest") === null
@@ -246,8 +243,6 @@ function BalanceCard({ accounts, mode, onMode }: { accounts: readonly BalanceAcc
   let pending = "";
   if (mode === "available") {
     pending = totals.pendingMinor === 0 ? "Inga preliminära just nu" : `${totals.pendingMinor > 0 ? "+" : ""}${formatSek(totals.pendingMinor)} preliminärt`;
-    // Egna kommande poster ingår i skillnaden, och det står i text (KK-57-C).
-    if (totals.plannedMinor !== 0) pending += `, varav planerat ${totals.plannedMinor > 0 ? "+" : ""}${formatSek(totals.plannedMinor)}`;
   }
   return (
     <Card>
@@ -397,7 +392,7 @@ export function OverviewView() {
       ) : null,
     upcoming: o.upcoming !== null ? (
       <Card title={CARD_TITLES.upcoming}>
-        <UpcomingCard upcoming={o.upcoming} days={UPCOMING_DAYS} onChanged={() => { setReload((n) => n + 1); }} />
+        <UpcomingCard upcoming={o.upcoming} days={UPCOMING_DAYS} />
       </Card>
     ) : null,
     largest: o.largest !== null ? (

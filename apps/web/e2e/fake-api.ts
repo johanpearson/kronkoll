@@ -166,20 +166,6 @@ export async function useFakeApi(
   // Utan bank visar översikten välkomstsidan. Kopplingen görs klar med koden som banken skickar tillbaka.
   let connected = options.connected ?? true;
   // Korten på Översikt sparas i inställningarna (KK-61-A), så ordningen finns kvar efter omladdning.
-  // Egna kommande poster (KK-57): en hyra som är försenad och en gymavgift som banken redan visar, så att frågan om koppling går att svara på.
-  let planned: Record<string, unknown>[] = [
-    { id: "p-hyra", account_id: "acc_1", date: "2026-11-10", amount_minor: -980000, category_id: "boende", text: "Hyra", overdue: true, suggestion: null },
-    {
-      id: "p-gym",
-      account_id: "acc_1",
-      date: "2026-11-24",
-      amount_minor: -29900,
-      category_id: null,
-      text: "Gym",
-      overdue: false,
-      suggestion: { transaction_id: "t-gym", date: "2026-11-25", amount_minor: -29900, name: "GYM AB", category_id: null },
-    },
-  ];
   let cards: { id: string; visible: boolean }[] = ["left", "categories", "balance-history", "comparison", "upcoming", "largest", "buffer", "trend"].map((id) => ({ id, visible: true }));
   // Kort som är av räknas inte av API:t (KK-61-D), så fälten följer med bara när kortet visas.
   const shows = (id: string) => cards.some((c) => c.id === id && c.visible);
@@ -390,29 +376,6 @@ export async function useFakeApi(
       const role = body["role"];
       if (typeof role === "string") account.role = role;
       return [200, { id: account.id, name: account.name, nickname: account.nickname, role: account.role }];
-    }
-    if (path === "/api/planned" && method === "GET") return [200, { items: planned }];
-    const plannedPath = /^\/api\/planned\/([^/]+)(?:\/(link|decline))?$/u.exec(path);
-    if (plannedPath) {
-      const [, id, answer] = plannedPath;
-      if (method === "PUT") {
-        const item = { id, account_id: body["account_id"], date: body["date"], amount_minor: body["amount_minor"], category_id: body["category_id"], text: body["text"], overdue: String(body["date"]) < "2026-11-15", suggestion: null };
-        const known = planned.some((p) => p["id"] === id);
-        planned = known ? planned.map((p) => (p["id"] === id ? item : p)) : [...planned, item];
-        return [known ? 200 : 201, item];
-      }
-      if (method === "DELETE") {
-        planned = planned.filter((p) => p["id"] !== id);
-        return [204, null];
-      }
-      if (method === "POST" && answer === "link") {
-        planned = planned.filter((p) => p["id"] !== id);
-        return [200, { linked: true }];
-      }
-      if (method === "POST" && answer === "decline") {
-        planned = planned.map((p) => (p["id"] === id ? { ...p, suggestion: null } : p));
-        return [200, { declined: true }];
-      }
     }
     if (path === "/api/settings") {
       if (method === "PATCH" && Array.isArray(body["overview_cards"])) cards = body["overview_cards"] as typeof cards;

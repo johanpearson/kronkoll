@@ -4,13 +4,10 @@
 // underkategorier (?period=…&kategori=…, KK-20). Flera rader går att välja och dölja på en gång; dolda syns inte och räknas inte,
 // men finns under Visa dolda (KK-49). Listan hämtas i delar med Visa fler.
 import { formatDateShort, formatSek } from "@kronkoll/domain";
-import { Plus, Receipt, Search } from "lucide-react";
+import { Receipt, Search } from "lucide-react";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import { AccountFilter, accountParams, useAccountChoices } from "../accounts/account-filter.tsx";
 import { field, getJson, postJson } from "../api.ts";
-import { fetchPlanned, type Planned, type PlannedDraft } from "../planned/planned-data.ts";
-import { PlannedRow } from "../planned/PlannedRows.tsx";
-import { PlannedSheet } from "../planned/PlannedSheet.tsx";
 import { replaceUrl } from "../router.tsx";
 import { IconButton, PeriodNav } from "../icon-button.tsx";
 import { SyncStatus } from "../sync/SyncStatus.tsx";
@@ -117,9 +114,6 @@ interface Pending {
   readonly totalMinor: number;
 }
 
-/** De egna kommande posterna som hör till kontofiltret (KK-57-B). Tomt filter betyder alla konton. */
-const plannedFor = (items: readonly Planned[], accountIds: readonly string[]) => (accountIds.length === 0 ? items : items.filter((p) => accountIds.includes(p.accountId)));
-
 async function fetchPending(filters: Filters): Promise<Pending | null> {
   const { status, body } = await getJson(`/api/transactions/pending${filters.accountIds.length > 0 ? `?${accountParams(filters.accountIds)}` : ""}`);
   const raw = field(body, "items");
@@ -133,9 +127,6 @@ export function TransactionsView() {
   const [search, setSearch] = useState("");
   const [state, setState] = useState<ListState>({ kind: "loading" });
   const [pending, setPending] = useState<Pending | null>(null);
-  const [planned, setPlanned] = useState<readonly Planned[]>([]);
-  /** Posten som läggs till (utan id) eller ändras i arket, annars null (KK-57-A). */
-  const [plannedDraft, setPlannedDraft] = useState<PlannedDraft | null>(null);
   const [categories, setCategories] = useState<Categories>(NO_CATEGORIES);
   const [editing, setEditing] = useState<string | null>(null);
   /** Valda rader när flerval är på (KK-49), annars null. */
@@ -160,10 +151,9 @@ export function TransactionsView() {
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
-    void Promise.all([fetchPage(filters, null, withPending), withPending ? fetchPending(filters) : Promise.resolve(null), withPending ? fetchPlanned() : Promise.resolve(null)]).then(([page, pendingGroup, plannedItems]) => {
+    void Promise.all([fetchPage(filters, null, withPending), withPending ? fetchPending(filters) : Promise.resolve(null)]).then(([page, pendingGroup]) => {
       if (!current) return;
       setPending(pendingGroup);
-      setPlanned(plannedItems === null ? [] : plannedFor(plannedItems, filters.accountIds));
       setState(page ? { kind: "ready", ...page, loadingMore: false } : { kind: "error" });
     });
     return () => {
@@ -248,10 +238,7 @@ export function TransactionsView() {
       onEditCategory={() => { setEditing(t.id); }}
     />
   );
-  const empty = state.kind === "ready" && state.items.length === 0 && (pending?.items.length ?? 0) === 0 && planned.length === 0;
-  const refresh = () => { setFilters((current) => ({ ...current })); };
-  // Det som banken redan visar räknas inte med i summan, eftersom transaktionen då redan är med (KK-57-C).
-  const plannedTotal = planned.filter((p) => p.suggestion === null).reduce((sum, p) => sum + p.amountMinor, 0);
+  const empty = state.kind === "ready" && state.items.length === 0 && (pending?.items.length ?? 0) === 0;
 
   return (
     <main>
@@ -293,9 +280,6 @@ export function TransactionsView() {
         <Switch checked={filters.uncategorized} onChange={(uncategorized) => { setFilters({ ...filters, ...keep, uncategorized }); }}>
           Bara okategoriserade
         </Switch>
-        <Button icon={Plus} onClick={() => { setPlannedDraft({}); }}>
-          Lägg till kommande post
-        </Button>
         {selected === null ? (
           <Button onClick={() => { setSelected(new Set()); setEditing(null); }}>Välj flera</Button>
         ) : (
@@ -330,18 +314,13 @@ export function TransactionsView() {
           Byt period eller ta bort filtren för att se fler.
         </EmptyState>
       )}
-      {state.kind === "ready" && ((pending?.items.length ?? 0) > 0 || planned.length > 0) && (
+      {state.kind === "ready" && pending !== null && pending.items.length > 0 && (
         <section className="tx-group" aria-label="Preliminärt">
           <h2 className="ui-caption tx-day">
             <span>Preliminärt</span>
-            <span className="ui-amount">{`${String((pending?.items.length ?? 0) + planned.length)} · ${formatSek((pending?.totalMinor ?? 0) + plannedTotal)}`}</span>
+            <span className="ui-amount">{`${String(pending.items.length)} · ${formatSek(pending.totalMinor)}`}</span>
           </h2>
-          <ul className="ui-list">
-            {(pending?.items ?? []).map(row)}
-            {planned.map((p) => (
-              <PlannedRow key={p.id} item={p} accounts={accounts} categories={categories} onOpen={() => { setPlannedDraft(p); }} onAnswered={refresh} />
-            ))}
-          </ul>
+          <ul className="ui-list">{pending.items.map(row)}</ul>
         </section>
       )}
       {state.kind === "ready" && state.items.length > 0 && (
@@ -359,16 +338,6 @@ export function TransactionsView() {
           {state.loadingMore ? "Hämtar…" : "Visa fler"}
         </Button>
       )}
-      <PlannedSheet
-        draft={plannedDraft}
-        accounts={accounts}
-        categories={categories}
-        onClose={() => { setPlannedDraft(null); }}
-        onSaved={() => {
-          setPlannedDraft(null);
-          refresh();
-        }}
-      />
       {editingTransaction && (
         <CategorySheet
           transactionId={editingTransaction.id}

@@ -1,13 +1,7 @@
 // Korten som kommer från insikterna (KK-24, KK-61-B kort 4–6): jämförelse med förra perioden, kommande dragningar och de största
 // utgifterna. Namn från banken och kategorier är text (KK-30).
 import { formatDateShort, formatSek } from "@kronkoll/domain";
-import { useState } from "react";
-import { useAccountChoices } from "../accounts/account-filter.tsx";
 import { CategoryDot } from "../category-color.tsx";
-import type { PlannedDraft } from "../planned/planned-data.ts";
-import { PlannedSheet } from "../planned/PlannedSheet.tsx";
-import { Button } from "../ui/Button.tsx";
-import { Chip } from "../ui/Chip.tsx";
 import type { Categories } from "../transactions/categories.ts";
 import { List, ListRow } from "../ui/ListRow.tsx";
 import { useCategories } from "./use-categories.ts";
@@ -27,10 +21,6 @@ export interface Upcoming {
   readonly amountMinor: number;
   readonly nextExpected: string;
   readonly yearlyMinor: number;
-  /** En egen kommande post (KK-57), inte en återkommande dragning som insikterna hittat. */
-  readonly planned: boolean;
-  /** Bara för egna poster: datumet har passerat utan att någon transaktion kommit. */
-  readonly overdue: boolean;
 }
 
 export interface Expense {
@@ -109,15 +99,8 @@ export function ComparisonCard(props: { current: Totals; previous: Totals; anoma
   );
 }
 
-/**
- * Dragningar som väntas de närmaste dagarna: återkommande dragningar med nästa datum och årskostnad (KK-24-A), och egna kommande poster
- * märkta Planerad, eller Försenad när datumet har passerat (KK-57). En återkommande dragning kan göras till en egen kommande post med ett
- * tryck (KK-57-E): arket öppnas med dragningens text, belopp och datum, och användaren väljer konto.
- */
-export function UpcomingCard(props: { upcoming: readonly Upcoming[]; days: number; onChanged: () => void }) {
-  const [draft, setDraft] = useState<PlannedDraft | null>(null);
-  const accounts = useAccountChoices();
-  const categories = useCategories();
+/** Dragningar som väntas de närmaste dagarna, med nästa datum och vad de kostar på ett år (KK-24-A). */
+export function UpcomingCard(props: { upcoming: readonly Upcoming[]; days: number }) {
   if (props.upcoming.length === 0) return <p className="ui-body">Inga återkommande dragningar väntas de närmaste {String(props.days)} dagarna.</p>;
   const total = props.upcoming.reduce((sum, u) => sum + u.amountMinor, 0);
   return (
@@ -128,44 +111,13 @@ export function UpcomingCard(props: { upcoming: readonly Upcoming[]; days: numbe
       <List label="Kommande dragningar">
         {props.upcoming.map((u) => (
           <ListRow
-            key={`${u.planned ? "p" : "r"}-${u.name}-${u.nextExpected}`}
+            key={u.name}
             label={u.name}
-            detail={
-              u.planned ? (
-                <>
-                  Nästa ≈ {formatDateShort(u.nextExpected)} <Chip tone="primary">Planerad</Chip>
-                  {u.overdue && <Chip tone="danger">Försenad</Chip>}
-                </>
-              ) : (
-                <>
-                  {`${u.yearly ? "Årsvis" : "Månadsvis"} · nästa ≈ ${formatDateShort(u.nextExpected)} · ${formatSek(u.yearlyMinor)} per år`}{" "}
-                  <Button
-                    variant="quiet"
-                    onClick={() => {
-                      setDraft({ text: u.name.slice(0, 80), amountMinor: -u.amountMinor, date: u.nextExpected });
-                    }}
-                  >
-                    {`Gör ${u.name} till kommande post`}
-                  </Button>
-                </>
-              )
-            }
+            detail={`${u.yearly ? "Årsvis" : "Månadsvis"} · nästa ≈ ${formatDateShort(u.nextExpected)} · ${formatSek(u.yearlyMinor)} per år`}
             value={formatSek(u.amountMinor)}
           />
         ))}
       </List>
-      <PlannedSheet
-        draft={draft}
-        accounts={accounts}
-        categories={categories}
-        onClose={() => {
-          setDraft(null);
-        }}
-        onSaved={() => {
-          setDraft(null);
-          props.onChanged();
-        }}
-      />
     </>
   );
 }

@@ -61,8 +61,6 @@ function api(responses: { overview?: () => [number, unknown]; sync?: [number, un
           ],
         });
       }
-      if (url.pathname === "/api/accounts") return json(200, { items: [{ id: "acc_1", name: "Vardag", role: "spending" }] });
-      if (url.pathname.startsWith("/api/planned/") && init?.method === "PUT") return json(201, {});
       if (url.pathname === "/api/settings" && init?.method === "PATCH") return json(...(responses.settings ?? [200, {}]));
       if (url.pathname === "/api/sync" && init?.method === "POST") return json(...(responses.sync ?? [202, { status: "started", started_at: STARTED }]));
       if (url.pathname === "/api/sync") return json(...(responses.progress?.() ?? [200, { started: 1, running: 0, done: true }]));
@@ -528,74 +526,5 @@ describe("skillnad mot förra perioden", () => {
     expect(difference(50, 0)).toBe(`+${formatSek(50)}`);
     // Procent räknas mot beloppets storlek även när förra var negativ.
     expect(difference(-50, -100)).toBe(`+${formatSek(50)} (+50 %)`);
-  });
-});
-
-describe("egna kommande poster på översikten (KK-57-C, KK-57-E)", () => {
-  const upcomingCards = [card("upcoming")];
-  const UPCOMING = [
-    { name: "Hyra", interval: "once", amount_minor: 120000, next_expected: "2026-11-10", yearly_minor: 0, planned: true, overdue: true },
-    { name: "Netflix", interval: "monthly", amount_minor: 14900, next_expected: "2026-11-19", yearly_minor: 178800, planned: false, overdue: false },
-    { name: "Tandläkare", interval: "once", amount_minor: 50000, next_expected: "2026-11-25", yearly_minor: 0, planned: true, overdue: false },
-  ];
-
-  it("märker egna poster Planerad och Försenad i Kommande dragningar, och en återkommande dragning har sin vanliga rad", async () => {
-    api({ overview: () => [200, overview({ cards: upcomingCards, upcoming: UPCOMING })] });
-    await open();
-    const rows = within(screen.getByRole("list", { name: "Kommande dragningar" })).getAllByRole("listitem");
-    const chips = (li: HTMLElement | undefined) => [...(li?.querySelectorAll(".ui-chip") ?? [])].map((c) => c.textContent);
-    expect(chips(rows[0])).toEqual(["Planerad", "Försenad"]);
-    expect(chips(rows[1])).toEqual([]);
-    expect(rows[1]?.textContent).toContain(`Månadsvis · nästa ≈ 19 nov. 2026 · ${formatSek(178800)} per år`);
-    expect(chips(rows[2])).toEqual(["Planerad"]);
-    expect(rows[2]?.textContent).not.toContain("per år");
-  });
-
-  it("saldot Med preliminära säger hur mycket av skillnaden som är planerat", async () => {
-    const accounts = [{ id: "acc_1", name: "Vardag", bank: "Skandia", role: "spending", balance_minor: 100000, booked_minor: 100000, available_minor: 100000 - 20000 - 120000, planned_minor: -120000 }];
-    api({ overview: () => [200, overview({ accounts })] });
-    await open();
-    fireEvent.click(screen.getByRole("radio", { name: "Med preliminära" }));
-    expect(text()).toContain(`${formatSek(-140000)} preliminärt, varav planerat ${formatSek(-120000)}`);
-    cleanup();
-    window.localStorage.setItem("kronkoll.balance", "available");
-    api({ overview: () => [200, overview({ accounts: [{ ...accounts[0], available_minor: 100000 - 20000, planned_minor: 0 }] })] });
-    await open();
-    expect(text()).toContain(`${formatSek(-20000)} preliminärt`);
-    expect(text()).not.toContain("varav planerat");
-  });
-
-  it("Gör till kommande post öppnar arket med dragningens text, belopp och datum, och sparar posten (KK-57-E)", async () => {
-    const calls = api({ overview: () => [200, overview({ cards: upcomingCards, upcoming: UPCOMING })] });
-    await open();
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Gör Netflix till kommande post" }));
-    await settle();
-    const sheet = screen.getByRole("dialog", { name: "Ny kommande post" });
-    expect(within(sheet).getByRole<HTMLInputElement>("textbox", { name: "Text (valfritt)" }).value).toBe("Netflix");
-    expect(within(sheet).getByLabelText<HTMLInputElement>("Belopp").value).toBe("149");
-    expect(within(sheet).getByLabelText<HTMLInputElement>("Datum").value).toBe("2026-11-19");
-    expect(within(sheet).getByRole("radio", { name: "Utgift" }).getAttribute("aria-checked")).toBe("true");
-    const before = calls.filter((c) => c.path === "/api/overview").length;
-    await act(async () => {
-      fireEvent.click(within(sheet).getByRole("button", { name: "Spara" }));
-      for (let i = 0; i < 6; i++) await Promise.resolve();
-    });
-    const put = calls.find((c) => c.method === "PUT");
-    expect(put?.path).toMatch(/^\/api\/planned\//u);
-    expect(put?.body).toEqual({ account_id: "acc_1", date: "2026-11-19", amount_minor: -14900, category_id: null, text: "Netflix" });
-    // Översikten hämtas om, så att posten syns som Planerad.
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(calls.filter((c) => c.path === "/api/overview").length).toBe(before + 1);
-  });
-
-  it("egna poster har ingen knapp Gör till kommande post, och en tom lista säger det", async () => {
-    api({ overview: () => [200, overview({ cards: upcomingCards, upcoming: UPCOMING })] });
-    await open();
-    expect(screen.getAllByRole("button", { name: /till kommande post/u })).toHaveLength(1);
-    cleanup();
-    api({ overview: () => [200, overview({ cards: upcomingCards, upcoming: [] })] });
-    await open();
-    expect(text()).toContain("Inga återkommande dragningar väntas de närmaste 30 dagarna.");
   });
 });

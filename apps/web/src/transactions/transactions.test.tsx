@@ -43,7 +43,6 @@ function api(pages: unknown[], status = 200) {
       if (url.pathname === "/api/categories" || url.pathname === "/api/accounts") return Promise.resolve(new Response(JSON.stringify({ items: [] }), { status: 200 }));
       // Gruppen Preliminärt har en egen adress och räknas inte som en sida.
       if (url.pathname === "/api/transactions/pending") return Promise.resolve(new Response(JSON.stringify({ items: [], total_minor: 0, count: 0 }), { status: 200 }));
-      if (url.pathname === "/api/planned") return Promise.resolve(new Response(JSON.stringify({ items: [] }), { status: 200 }));
       urls.push(url);
       const body = pages[Math.min(urls.length - 1, pages.length - 1)];
       return Promise.resolve(new Response(JSON.stringify(body), { status }));
