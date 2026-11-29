@@ -204,6 +204,13 @@
       "when": 1795895933050,
       "tag": "0028_known_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1795930464072,
+      "tag": "0029_overview_cards",
+      "breakpoints": true
     }
   ]
 }

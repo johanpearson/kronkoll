@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `overview_cards` text DEFAULT '[]' NOT NULL;

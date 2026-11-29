@@ -1,10 +1,10 @@
 // Översikten (#31, KK-17, KK-7-C, KK-8-A, KK-38) i ny design (#254, KK-60): saldot överst med en kontroll för Bokfört eller Med
 // preliminära, saldo per konto med roll, periodens in och ut, kvar att spendera (bara med budget, KK-17-B) och trenden för tolv
 // perioder. Utan bank visas en välkomstsida. Siffrorna kommer från API:t (GET /api/overview); vyn väljer bara vilket saldo som visas.
-import { formatSek } from "@kronkoll/domain";
-import { Settings } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { field, getJson } from "../api.ts";
+import { formatSek, type CardSetting, type OverviewCardId } from "@kronkoll/domain";
+import { Settings, SlidersHorizontal } from "lucide-react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { field, getJson, patchJson } from "../api.ts";
 import { IconButton } from "../icon-button.tsx";
 import { Link, navigate } from "../router.tsx";
 import { SyncStatus } from "../sync/SyncStatus.tsx";
@@ -13,7 +13,10 @@ import { CountUp } from "../ui/charts/CountUp.tsx";
 import { Chip } from "../ui/Chip.tsx";
 import { List, ListRow } from "../ui/ListRow.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { Button } from "../ui/Button.tsx";
 import { Card, EmptyState, Skeleton } from "../ui/Surface.tsx";
+import { BUILT_CARDS, CARD_TITLES, readCards } from "./cards.ts";
+import { Customize } from "./Customize.tsx";
 import { balanceTotals, saveBalanceMode, shownBalance, storedBalanceMode, type BalanceAccount, type BalanceMode } from "./balance.ts";
 
 /** Bytet av saldo ska kännas direkt (KK-60-C, KK-65-B). */
@@ -48,6 +51,8 @@ interface Overview {
   readonly connections: readonly Connection[];
   readonly accounts: readonly BalanceAccount[];
   readonly trend: readonly TrendPoint[];
+  /** Korten i användarens ordning (KK-61-A). */
+  readonly cards: readonly CardSetting[];
 }
 
 const minor = (value: unknown) => (Number.isSafeInteger(value) ? (value as number) : 0);
@@ -62,6 +67,7 @@ async function fetchOverview(): Promise<Overview | null> {
   const offline = field(body, "offline_saved_at");
   return {
     period,
+    cards: readCards(field(body, "cards")),
     incomeMinor: minor(field(body, "income_minor")),
     expenseMinor: minor(field(body, "expense_minor")),
     budgetMinor: minor(field(body, "budget_minor")),
@@ -249,6 +255,10 @@ export function OverviewView() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [reload, setReload] = useState(0);
   const [mode, setMode] = useState<BalanceMode>(storedBalanceMode);
+  // Ordningen på korten medan den sparas, och efteråt tills översikten hämtas om (KK-61-A).
+  const [layout, setLayout] = useState<CardSetting[] | null>(null);
+  const [customizing, setCustomizing] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const chooseMode = (next: BalanceMode) => {
     setMode(next);
     saveBalanceMode(next);
@@ -264,12 +274,45 @@ export function OverviewView() {
     };
   }, [reload]);
 
+  const saveCards = (next: CardSetting[], previous: readonly CardSetting[]) => {
+    setLayout(next);
+    setSaveFailed(false);
+    void patchJson("/api/settings", { overview_cards: next }).then(({ status }) => {
+      if (status === 200) return;
+      setLayout([...previous]);
+      setSaveFailed(true);
+    });
+  };
+
   if (state.kind === "loading") return <main><Header title="Översikt" /><Skeleton lines={3} /></main>;
   if (state.kind === "error") return <main><Header title="Översikt" /><p role="alert">Det gick inte att hämta översikten. Försök igen om en stund.</p></main>;
   const o = state.overview;
   if (o.connections.length === 0) return <Welcome />;
 
   const used = o.budgetMinor === 0 ? 0 : Math.round((o.expenseMinor * 100) / o.budgetMinor);
+  const cards = layout ?? o.cards;
+  const cardNodes: Partial<Record<OverviewCardId, ReactNode>> = {
+    left: o.budgetMinor !== 0 ? (
+        <Card title={CARD_TITLES.left}>
+          <p className={o.leftMinor < 0 ? "big-number over" : "big-number"}>
+            {o.leftMinor < 0 ? `Över budget med ${formatSek(-o.leftMinor)}` : formatSek(o.leftMinor)}
+          </p>
+          {o.perDayMinor !== null && o.leftMinor > 0 && (
+            <p>
+              ≈ {formatSek(o.perDayMinor)} per dag i {String(o.daysLeft)} dagar
+            </p>
+          )}
+          <progress className="budget-bar" aria-hidden="true" max={o.budgetMinor} value={Math.min(o.expenseMinor, o.budgetMinor)} />
+          <small>{String(used)} % av periodens budget är använd</small>
+        </Card>
+    ) : null,
+    trend: o.trend.length > 0 ? (
+        <Card title={CARD_TITLES.trend}>
+          <TrendChart trend={o.trend} />
+        </Card>
+    ) : null,
+  };
+  const cardOrder = cards.filter((c) => c.visible && BUILT_CARDS.has(c.id));
   const expiring = o.connections.filter((c) => c.consentDaysLeft !== null && c.consentDaysLeft <= CONSENT_WARNING_DAYS);
 
   return (
@@ -291,20 +334,6 @@ export function OverviewView() {
         </p>
       ))}
       <BalanceCard accounts={o.accounts} mode={mode} onMode={chooseMode} />
-      {o.budgetMinor !== 0 && (
-        <Card title="Kvar att spendera">
-          <p className={o.leftMinor < 0 ? "big-number over" : "big-number"}>
-            {o.leftMinor < 0 ? `Över budget med ${formatSek(-o.leftMinor)}` : formatSek(o.leftMinor)}
-          </p>
-          {o.perDayMinor !== null && o.leftMinor > 0 && (
-            <p>
-              ≈ {formatSek(o.perDayMinor)} per dag i {String(o.daysLeft)} dagar
-            </p>
-          )}
-          <progress className="budget-bar" aria-hidden="true" max={o.budgetMinor} value={Math.min(o.expenseMinor, o.budgetMinor)} />
-          <small>{String(used)} % av periodens budget är använd</small>
-        </Card>
-      )}
       <Card title="Den här perioden">
         <List label="Periodens in och ut">
           <ListRow label="In" value={formatSek(o.incomeMinor)} />
@@ -312,11 +341,15 @@ export function OverviewView() {
         </List>
       </Card>
       {o.accounts.length > 0 && <AccountList accounts={o.accounts} mode={mode} />}
-      {o.trend.length > 0 && (
-        <Card title="Trend">
-          <TrendChart trend={o.trend} />
-        </Card>
-      )}
+      {cardOrder.map((card) => (
+        <Fragment key={card.id}>{cardNodes[card.id]}</Fragment>
+      ))}
+      <p>
+        <Button variant="secondary" icon={SlidersHorizontal} onClick={() => { setCustomizing(true); }}>
+          Anpassa
+        </Button>
+      </p>
+      <Customize open={customizing} cards={cards} error={saveFailed} onChange={(next) => { saveCards(next, cards); }} onClose={() => { setCustomizing(false); }} />
       <p>
         <Link to="/insikter">Insikter: avvikelser, återkommande dragningar och största utgifter</Link>
       </p>

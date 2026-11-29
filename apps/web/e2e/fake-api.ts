@@ -155,10 +155,12 @@ export async function useFakeApi(
   const accounts = ACCOUNTS.map((a) => ({ ...a }));
   // Utan bank visar översikten välkomstsidan. Kopplingen görs klar med koden som banken skickar tillbaka.
   let connected = options.connected ?? true;
+  // Korten på Översikt sparas i inställningarna (KK-61-A), så ordningen finns kvar efter omladdning.
+  let cards: { id: string; visible: boolean }[] = ["left", "categories", "balance-history", "comparison", "upcoming", "largest", "buffer", "trend"].map((id) => ({ id, visible: true }));
   const overview = () =>
     connected
-      ? { ...OVERVIEW, connections: OVERVIEW.connections.map((c) => ({ ...c, consent_days_left: options.consentDaysLeft ?? c.consent_days_left })) }
-      : { ...OVERVIEW, connections: [], accounts: [], last_sync_at: null };
+      ? { ...OVERVIEW, cards, connections: OVERVIEW.connections.map((c) => ({ ...c, consent_days_left: options.consentDaysLeft ?? c.consent_days_left })) }
+      : { ...OVERVIEW, cards, connections: [], accounts: [], last_sync_at: null };
 
   const budget = (key: string) => {
     const lines = budgets.get(key) ?? [];
@@ -356,7 +358,10 @@ export async function useFakeApi(
       if (typeof role === "string") account.role = role;
       return [200, { id: account.id, name: account.name, nickname: account.nickname, role: account.role }];
     }
-    if (path === "/api/settings") return [200, { budget_period_start_day: 1, current_period: NOVEMBER }];
+    if (path === "/api/settings") {
+      if (method === "PATCH" && Array.isArray(body["overview_cards"])) cards = body["overview_cards"] as typeof cards;
+      return [200, { budget_period_start_day: 1, current_period: NOVEMBER, overview_cards: cards }];
+    }
     // Web Push är påslaget på servern (KK-27). I E2E är service workers avstängda, så vyn säger att enheten saknar stöd.
     if (path === "/api/push") return [200, { configured: true, public_key: "BPublicKeyForE2E", topics: ["consent", "budget_over", "sync_failed"] }];
     if (path === "/api/transactions/hide" && method === "POST") {

@@ -154,6 +154,13 @@ pnpm --filter @kronkoll/<paket> test:coverage
 - `CountUp` räknar visuellt i ett `aria-hidden`-element och har slutvärdet i ett dolt. Enhetstester som läser vyns text ska ta bort
   `[aria-hidden=true]` först (se `text()` i `overview.test.tsx`), annars dubbleras beloppen. I E2E: matcha på delar av texten.
 
+## Översiktens kort (#255, KK-61)
+
+- Vilka kort som visas och i vilken ordning ligger i `settings.overview_cards` (JSON, migrering 0029) och normaliseras alltid av
+  `normalizeCardLayout` i domänen: okända kort bort, kort som saknas sist och på. Tom lista är standard. `/api/overview` ger
+  `cards`, och `PATCH /api/settings` tar `overview_cards`. Webben ritar bara kort i `BUILT_CARDS` (`overview/cards.ts`), så ett nytt
+  kort läggs till där, i domänens `OVERVIEW_CARD_IDS` och i fake-API:t.
+
 ## Kända konton (#249, KK-54)
 
 - Byggt som lån (#257): `known_accounts` (namn, matchningstexter som JSON, kategori) och `transactions.known_account_id`/`known_account_source`

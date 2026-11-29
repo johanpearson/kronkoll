@@ -73,11 +73,20 @@ async function call(path: string, env: Partial<Env> = {}, method = "GET") {
 type Overview = Record<string, unknown> & { trend: { period: string; income_minor: number; expense_minor: number; net_minor: number }[] };
 
 describe("GET /api/overview (KK-17)", () => {
+  it("ger korten på översikten i användarens ordning, standard tills de ändrats (KK-61-A)", async () => {
+    const standard = (await (await call("/api/overview")).json<{ cards: { id: string; visible: boolean }[] }>()).cards;
+    expect(standard.map((c) => c.id)).toEqual(["left", "categories", "balance-history", "comparison", "upcoming", "largest", "buffer", "trend"]);
+    await settingsRepository(db).setOverviewCards([{ id: "trend", visible: false }]);
+    const changed = (await (await call("/api/overview")).json<{ cards: { id: string; visible: boolean }[] }>()).cards;
+    expect(changed[0]).toEqual({ id: "trend", visible: false });
+    await settingsRepository(db).setOverviewCards([]);
+  });
+
   it("ger saldo, periodens in och ut, kvar att spendera och kopplingarnas status", async () => {
     const res = await call("/api/overview");
     expect(res.status).toBe(200);
     const body = await res.json<Overview>();
-    expect({ ...body, trend: undefined, accounts: undefined, buffer: undefined }).toEqual({
+    expect({ ...body, trend: undefined, accounts: undefined, buffer: undefined, cards: undefined }).toEqual({
       period: { key: "2026-11", start: "2026-11-01", end: "2026-11-30" },
       balance_minor: 12231240,
       balances: { booked_minor: 12231240, available_minor: 12231240, pending_minor: 0 },

@@ -28,10 +28,25 @@ const IBAN = "SE45 5000 0000 0583 9825 7466";
 describe("inställningar", () => {
   it("läser standardvärdena och sparar en ny startdag", async () => {
     const repo = settingsRepository(db);
-    expect(await repo.get()).toEqual({ budgetPeriodStartDay: 1, timezone: "Europe/Stockholm" });
+    expect(await repo.get()).toMatchObject({ budgetPeriodStartDay: 1, timezone: "Europe/Stockholm" });
     await repo.setBudgetPeriodStartDay(25);
     expect((await repo.get()).budgetPeriodStartDay).toBe(25);
     await expect(repo.setBudgetPeriodStartDay(29)).rejects.toThrow(RangeError);
+  });
+
+  it("korten på översikten är standard tills de sparas, och sparas komplett i användarens ordning (KK-61-A)", async () => {
+    const repo = settingsRepository(db);
+    const standard = (await repo.get()).overviewCards;
+    expect(standard).toHaveLength(8);
+    expect(standard.every((c) => c.visible)).toBe(true);
+    await repo.setOverviewCards([{ id: "trend", visible: false }, { id: "left", visible: true }]);
+    const saved = (await repo.get()).overviewCards;
+    expect(saved.slice(0, 2)).toEqual([{ id: "trend", visible: false }, { id: "left", visible: true }]);
+    expect(saved).toHaveLength(8);
+    // En skadad rad ger standard i stället för ett fel.
+    await db.prepare(`UPDATE settings SET overview_cards = 'inte json'`).run();
+    expect((await repo.get()).overviewCards).toEqual(standard);
+    await db.prepare(`UPDATE settings SET overview_cards = '[]'`).run();
   });
 
   it("säger tydligt till om inställningsraden saknas", async () => {
