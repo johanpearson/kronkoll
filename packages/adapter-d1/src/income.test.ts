@@ -138,4 +138,35 @@ describe("posterna bakom en månads inkomst (KK-46-A)", () => {
     expect((await repo.items("2026-11")).map((i) => i.id)).toEqual(["nov-bokford"]);
     expect(await repo.items("2026-09")).toEqual([]);
   });
+
+  it("ger namnet på det kända kontot som en inbetalning är kopplad till (KK-54)", async () => {
+    await db.prepare(`INSERT INTO known_accounts (id, name, match_patterns) VALUES ('k1', 'Partnerns konto', '["PARTNER"]')`).run();
+    await insert({ id: "fran-partner", amount: 250_000, date: "2026-10-05" }, { id: "annan", amount: 100_000, date: "2026-10-06" });
+    await db.prepare(`UPDATE transactions SET known_account_id = 'k1' WHERE id = 'fran-partner'`).run();
+    const items = await incomeRepository(db).items("2026-10");
+    expect(items.map((i) => [i.id, i.knownAccountName, i.transactionDate])).toEqual([
+      ["annan", null, "2026-10-06"],
+      ["fran-partner", "Partnerns konto", "2026-10-05"],
+    ]);
+    await db.prepare(`DELETE FROM known_accounts`).run();
+  });
+
+  it("listar uttag från uteslutna konton i ett datumintervall, med kontots namn (KK-53)", async () => {
+    await db.batch([
+      db.prepare(`INSERT INTO accounts (id, connection_id, display_name, nickname, type, role) VALUES ('ex', 'c1', 'Utesluten ••1', 'Partnerns sparkonto', 'savings', 'excluded')`),
+      db.prepare(`INSERT INTO accounts (id, connection_id, display_name, type, role) VALUES ('ex2', 'c1', 'Utesluten ••2', 'savings', 'excluded')`),
+    ]);
+    const put = (id: string, account: string, date: string, amount: number, status = "booked") =>
+      db.prepare(`INSERT INTO transactions (id, account_id, fingerprint, status, last_seen_at, transaction_date, amount_minor) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(id, account, id, status, date, date, amount).run();
+    await put("u1", "ex", "2026-10-05", -250_000);
+    await put("u2", "ex2", "2026-10-07", -90_000);
+    await put("insattning", "ex", "2026-10-06", 70_000);
+    await put("borttagen", "ex", "2026-10-06", -1_000, "removed");
+    await put("for-tidigt", "ex", "2026-09-01", -5_000);
+    await put("pa-vanligt-konto", "a1", "2026-10-06", -3_000);
+    expect(await incomeRepository(db).excludedOutgoing("2026-10-01", "2026-10-31")).toEqual([
+      { id: "u1", accountName: "Partnerns sparkonto", transactionDate: "2026-10-05", amountMinor: -250_000 },
+      { id: "u2", accountName: "Utesluten ••2", transactionDate: "2026-10-07", amountMinor: -90_000 },
+    ]);
+  });
 });

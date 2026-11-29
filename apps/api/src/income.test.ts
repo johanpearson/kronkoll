@@ -106,9 +106,9 @@ describe("posterna bakom en månads inkomst (KK-46-A)", () => {
     const body = await (await get("/api/income/2026-10")).json<{ period: string; items: Record<string, unknown>[] }>();
     expect(body.period).toBe("2026-10");
     expect(body.items).toEqual([
-      { id: "fk-okt-2", date: "2026-10-30", amount_minor: 40_000, counterparty: "Försäkringskassan", description: "Föräldrapenning <b>okt</b>", income_type: null, income_source: "none", status: "booked" },
-      { id: "lon-okt", date: "2026-10-24", amount_minor: 3_300_000, counterparty: "", description: "", income_type: "salary", income_source: "template", status: "booked" },
-      { id: "fk-okt", date: "2026-10-10", amount_minor: 500_000, counterparty: "", description: "", income_type: "parental_benefit", income_source: "template", status: "booked" },
+      { id: "fk-okt-2", date: "2026-10-30", amount_minor: 40_000, counterparty: "Försäkringskassan", description: "Föräldrapenning <b>okt</b>", income_type: null, income_source: "none", status: "booked", from_known_account: null, from_excluded_account: null },
+      { id: "lon-okt", date: "2026-10-24", amount_minor: 3_300_000, counterparty: "", description: "", income_type: "salary", income_source: "template", status: "booked", from_known_account: null, from_excluded_account: null },
+      { id: "fk-okt", date: "2026-10-10", amount_minor: 500_000, counterparty: "", description: "", income_type: "parental_benefit", income_source: "template", status: "booked", from_known_account: null, from_excluded_account: null },
     ]);
   });
 
@@ -123,6 +123,22 @@ describe("posterna bakom en månads inkomst (KK-46-A)", () => {
     const { months } = await (await get("/api/income?from=2026-10&to=2026-10")).json<{ months: { salary_minor: number; parental_benefit_minor: number; other_minor: number }[] }>();
     const month = months[0];
     expect(items.reduce((sum, i) => sum + i.amount_minor, 0)).toBe((month?.salary_minor ?? 0) + (month?.parental_benefit_minor ?? 0) + (month?.other_minor ?? 0));
+  });
+
+  it("säger var en inbetalning kom ifrån: ett känt konto eller ett uteslutet konto (KK-54, KK-53)", async () => {
+    await db.batch([
+      db.prepare(`INSERT INTO known_accounts (id, name, match_patterns) VALUES ('k1', 'Partnerns konto', '["PARTNER"]')`),
+      db.prepare(`INSERT INTO accounts (id, connection_id, display_name, type, role) VALUES ('ex', 'c1', 'Partnerns sparkonto', 'savings', 'excluded')`),
+      db.prepare(`INSERT INTO transactions (id, account_id, fingerprint, status, last_seen_at, transaction_date, amount_minor, known_account_id, known_account_source) VALUES ('kv', 'a1', 'fp', 'booked', '2026-10-02', '2026-10-02', 12345, 'k1', 'auto')`),
+      db.prepare(`INSERT INTO transactions (id, account_id, fingerprint, status, last_seen_at, transaction_date, amount_minor) VALUES ('fran-ex', 'a1', 'fp', 'booked', '2026-10-03', '2026-10-03', 777700)`),
+      db.prepare(`INSERT INTO transactions (id, account_id, fingerprint, status, last_seen_at, transaction_date, amount_minor, is_internal_transfer) VALUES ('ex-ut', 'ex', 'fp', 'booked', '2026-10-01', '2026-10-01', -777700, 1)`),
+    ]);
+    const { items } = await (await get("/api/income/2026-10")).json<{ items: { id: string; from_known_account: string | null; from_excluded_account: string | null }[] }>();
+    const by = Object.fromEntries(items.map((i) => [i.id, [i.from_known_account, i.from_excluded_account]]));
+    expect(by["kv"]).toEqual(["Partnerns konto", null]);
+    expect(by["fran-ex"]).toEqual([null, "Partnerns sparkonto"]);
+    expect(by["lon-okt"]).toEqual([null, null]);
+    await db.batch([db.prepare(`DELETE FROM transactions WHERE id IN ('kv', 'fran-ex', 'ex-ut')`), db.prepare(`DELETE FROM accounts WHERE id = 'ex'`), db.prepare(`DELETE FROM known_accounts`)]);
   });
 
   it("en månad utan inkomst ger en tom lista", async () => {
