@@ -160,6 +160,8 @@ pnpm --filter @kronkoll/<paket> test:coverage
   `normalizeCardLayout` i domänen: okända kort bort, kort som saknas sist och på. Tom lista är standard. `/api/overview` ger
   `cards`, och `PATCH /api/settings` tar `overview_cards`. Webben ritar bara kort i `BUILT_CARDS` (`overview/cards.ts`), så ett nytt
   kort läggs till där, i domänens `OVERVIEW_CARD_IDS` och i fake-API:t.
+- Vyn Insikter är borttagen (PR 4). `startHistory` skickar en gammal `/insikter`-länk till Översikt. `GET /api/insights` finns kvar
+  (med kontofilter) och delar `computeInsights` med översikten, men ingen vy använder den längre.
 
 ## Kända konton (#249, KK-54)
 
