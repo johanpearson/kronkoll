@@ -4,7 +4,7 @@
 // underkategorier (?period=…&kategori=…, KK-20). Flera rader går att välja och dölja på en gång; dolda syns inte och räknas inte,
 // men finns under Visa dolda (KK-49). Listan hämtas i delar med Visa fler.
 import { formatDateShort, formatSek } from "@kronkoll/domain";
-import { Receipt, Search } from "lucide-react";
+import { ChevronDown, Receipt, Search } from "lucide-react";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import { AccountFilter, accountParams, useAccountChoices } from "../accounts/account-filter.tsx";
 import { field, getJson, postJson } from "../api.ts";
@@ -122,7 +122,28 @@ async function fetchPending(filters: Filters): Promise<Pending | null> {
   return { items: raw.map(toTransaction).filter((t): t is Transaction => t !== null), totalMinor: total };
 }
 
+const PENDING_COLLAPSED_KEY = "kronkoll.pending.collapsed";
+
+/** Om gruppen Preliminärt är hopfälld. Sparas på enheten som en bekvämlighet, och allt fungerar utan. */
+function storedCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(PENDING_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function TransactionsView() {
+  const [pendingCollapsed, setPendingCollapsed] = useState(storedCollapsed);
+  const togglePending = () => {
+    const next = !pendingCollapsed;
+    setPendingCollapsed(next);
+    try {
+      window.localStorage.setItem(PENDING_COLLAPSED_KEY, next ? "1" : "0");
+    } catch {
+      // Valet gäller ändå tills sidan laddas om.
+    }
+  };
   const [filters, setFilters] = useState<Filters>(filtersFromAddress);
   const [search, setSearch] = useState("");
   const [state, setState] = useState<ListState>({ kind: "loading" });
@@ -317,10 +338,13 @@ export function TransactionsView() {
       {state.kind === "ready" && pending !== null && pending.items.length > 0 && (
         <section className="tx-group" aria-label="Preliminärt">
           <h2 className="ui-caption tx-day">
-            <span>Preliminärt</span>
-            <span className="ui-amount">{`${String(pending.items.length)} · ${formatSek(pending.totalMinor)}`}</span>
+            <button type="button" className="tx-toggle" aria-expanded={!pendingCollapsed} aria-controls="tx-pending-list" onClick={togglePending}>
+              <ChevronDown className="tx-chevron" aria-hidden="true" size={16} strokeWidth={2} />
+              <span>Preliminärt</span>
+              <span className="ui-amount tx-toggle-sum">{`${String(pending.items.length)} · ${formatSek(pending.totalMinor)}`}</span>
+            </button>
           </h2>
-          <ul className="ui-list">{pending.items.map(row)}</ul>
+          {!pendingCollapsed && <ul className="ui-list" id="tx-pending-list">{pending.items.map(row)}</ul>}
         </section>
       )}
       {state.kind === "ready" && state.items.length > 0 && (

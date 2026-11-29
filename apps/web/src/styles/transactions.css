@@ -16,6 +16,34 @@ main ul.tx-days {
   text-transform: none;
 }
 
+.tx-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tx-toggle-sum {
+  margin-left: auto;
+}
+
+.tx-chevron {
+  flex: none;
+  transition: transform var(--duration-fast) var(--easing);
+}
+
+.tx-toggle[aria-expanded="false"] .tx-chevron {
+  transform: rotate(-90deg);
+}
+
 .tx-group {
   margin-bottom: var(--space-2);
 }

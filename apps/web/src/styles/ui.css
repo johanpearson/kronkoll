@@ -7,7 +7,8 @@
 .ui-display {
   margin: 0;
   color: var(--heading);
-  font-size: var(--text-display);
+  /* Krymper på smala skärmar, så att ett sexsiffrigt belopp får plats (KK-25). */
+  font-size: min(var(--text-display), 11vw);
   font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
   letter-spacing: -0.02em;

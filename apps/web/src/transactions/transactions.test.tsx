@@ -262,6 +262,28 @@ describe("Preliminärt och etiketter (#253, KK-56-A)", () => {
     expect(group.compareDocumentPosition(screen.getByText("BOKFÖRD BUTIK")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("Preliminärt går att fälla ihop, och valet minns till nästa gång", async () => {
+    window.localStorage.removeItem("kronkoll.pending.collapsed");
+    withPending([tx({ id: "p1", status: "pending", counterparty: "KAFFEBAR" })], [tx({ id: "b1", counterparty: "BOKFÖRD BUTIK" })]);
+    await at("/transaktioner");
+    const toggle = screen.getByRole("button", { name: /Preliminärt/u });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("KAFFEBAR")).toBeNull();
+    // Summan syns fortfarande, och de bokförda påverkas inte.
+    expect(screen.getByRole("region", { name: "Preliminärt" }).textContent).toContain("1 ·");
+    expect(screen.getByText("BOKFÖRD BUTIK")).toBeDefined();
+    expect(window.localStorage.getItem("kronkoll.pending.collapsed")).toBe("1");
+    cleanup();
+    await at("/transaktioner");
+    expect(screen.queryByText("KAFFEBAR")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Preliminärt/u }));
+    expect(screen.getByText("KAFFEBAR")).toBeDefined();
+    expect(window.localStorage.getItem("kronkoll.pending.collapsed")).toBe("0");
+    window.localStorage.removeItem("kronkoll.pending.collapsed");
+  });
+
   it("gruppen och status-filtret försvinner när man söker, så att träffarna är alla", async () => {
     const urls = withPending([tx({ id: "p1", status: "pending", counterparty: "KAFFEBAR" })], [tx({ id: "b1", counterparty: "BOKFÖRD BUTIK" })]);
     await at("/transaktioner");
