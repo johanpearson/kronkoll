@@ -94,27 +94,12 @@ describe("GET /api/budgets/{period} (KK-20, KK-34)", () => {
       ],
       // Per huvudkategori: underkategoriernas utgifter summeras uppåt.
       groups: [
-        { category_id: "fritid", budget_minor: null, actual_minor: 34000, pending_minor: 0, remaining_minor: null, percent: null, over: false, subcategories: [{ category_id: "fritid-hobby", budget_minor: null, actual_minor: 34000, pending_minor: 0, remaining_minor: null, percent: null, over: false }] },
-        { category_id: "hushall", budget_minor: 100000, actual_minor: 90000, pending_minor: 0, remaining_minor: 10000, percent: 90, over: false, subcategories: [{ category_id: "hushall-forbrukning", budget_minor: null, actual_minor: 90000, pending_minor: 0, remaining_minor: null, percent: null, over: false }] },
-        { category_id: "mat", budget_minor: 1000, actual_minor: 2000, pending_minor: 0, remaining_minor: -1000, percent: 200, over: true, subcategories: [{ category_id: "mat-livsmedel", budget_minor: null, actual_minor: 2000, pending_minor: 0, remaining_minor: null, percent: null, over: false }] },
+        { category_id: "fritid", budget_minor: null, actual_minor: 34000, remaining_minor: null, percent: null, over: false, subcategories: [{ category_id: "fritid-hobby", budget_minor: null, actual_minor: 34000, remaining_minor: null, percent: null, over: false }] },
+        { category_id: "hushall", budget_minor: 100000, actual_minor: 90000, remaining_minor: 10000, percent: 90, over: false, subcategories: [{ category_id: "hushall-forbrukning", budget_minor: null, actual_minor: 90000, remaining_minor: null, percent: null, over: false }] },
+        { category_id: "mat", budget_minor: 1000, actual_minor: 2000, remaining_minor: -1000, percent: 200, over: true, subcategories: [{ category_id: "mat-livsmedel", budget_minor: null, actual_minor: 2000, remaining_minor: null, percent: null, over: false }] },
       ],
       uncategorized_minor: 3000,
-      uncategorized_pending_minor: 0,
     });
-  });
-
-  it("ger den preliminära delen av utfallet per huvudkategori och okategoriserat (KK-56-D, KK-66-C)", async () => {
-    await db.batch([
-      db.prepare(`INSERT INTO transactions (id, account_id, fingerprint, status, last_seen_at, transaction_date, amount_minor, category_id, category_source) VALUES ('pm', 'acc_1', 'pm', 'pending', '2026-11-14', '2026-11-14', -700, 'mat-livsmedel', 'template')`),
-      db.prepare(`INSERT INTO transactions (id, account_id, fingerprint, status, last_seen_at, transaction_date, amount_minor, category_source) VALUES ('pu', 'acc_1', 'pu', 'pending', '2026-11-14', '2026-11-14', -400, 'none')`),
-    ]);
-    const body = await (await call("GET", "/api/budgets/2026-11")).json<{ groups: { category_id: string; actual_minor: number; pending_minor: number; subcategories: { pending_minor: number }[] }[]; uncategorized_minor: number; uncategorized_pending_minor: number }>();
-    const mat = body.groups.find((g) => g.category_id === "mat");
-    expect(mat).toMatchObject({ actual_minor: 2700, pending_minor: 700 });
-    expect(mat?.subcategories[0]?.pending_minor).toBe(700);
-    expect(body.groups.find((g) => g.category_id === "hushall")?.pending_minor).toBe(0);
-    expect(body).toMatchObject({ uncategorized_minor: 3400, uncategorized_pending_minor: 400 });
-    await db.prepare(`DELETE FROM transactions WHERE id IN ('pm', 'pu')`).run();
   });
 
   it("en period utan budget ger bara utgifterna", async () => {

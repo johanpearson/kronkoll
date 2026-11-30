@@ -14,7 +14,7 @@ export interface RecurringTransaction {
   readonly counterparty: string;
   /** Normaliserad motpart (domain/normalize) som serierna grupperas på. */
   readonly counterpartyNorm: string;
-  readonly status: "pending" | "booked" | "removed";
+  readonly status: "booked" | "removed";
   readonly internal: boolean;
 }
 

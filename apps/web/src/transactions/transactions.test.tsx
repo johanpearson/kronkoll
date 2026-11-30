@@ -16,7 +16,6 @@ function tx(overrides: Record<string, unknown>) {
   return {
     id: "t1",
     account_id: "acc_1",
-    status: "booked",
     transaction_date: "2026-11-01",
     booking_date: "2026-11-01",
     amount_minor: -41250,
@@ -41,8 +40,6 @@ function api(pages: unknown[], status = 200) {
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "https://app.test");
       // Kategorierna och kontona hämtas en gång vid start och räknas inte som en sida.
       if (url.pathname === "/api/categories" || url.pathname === "/api/accounts") return Promise.resolve(new Response(JSON.stringify({ items: [] }), { status: 200 }));
-      // Gruppen Preliminärt har en egen adress och räknas inte som en sida.
-      if (url.pathname === "/api/transactions/pending") return Promise.resolve(new Response(JSON.stringify({ items: [], total_minor: 0, count: 0 }), { status: 200 }));
       urls.push(url);
       const body = pages[Math.min(urls.length - 1, pages.length - 1)];
       return Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -100,12 +97,12 @@ describe("Transaktioner (#32, KK-4, KK-9, KK-30)", () => {
     expect(screen.getByText(`${formatDateShort("2026-11-01")} – ${formatDateShort("2026-11-30")}`)).toBeDefined();
   });
 
-  it("märker preliminära, interna överföringar, uppdelade och okategoriserade", async () => {
+  it("märker interna överföringar, uppdelade och okategoriserade", async () => {
     api([
       {
         period: NOVEMBER,
         items: [
-          tx({ id: "p", status: "pending", booking_date: null, counterparty: "PRELIMINÄR" }),
+          tx({ id: "p", counterparty: "OKATEGORISERAD" }),
           tx({ id: "i", is_internal_transfer: true, counterparty: "ÖVERFÖRING" }),
           tx({ id: "m", is_internal_transfer: true, manual_transfer: true, counterparty: "UTLÄGG" }),
           tx({ id: "s", split: true, category_id: "cat_1", category_source: "manual", counterparty: "UPPDELAD" }),
@@ -115,13 +112,13 @@ describe("Transaktioner (#32, KK-4, KK-9, KK-30)", () => {
     ]);
     await at("/transaktioner");
     const row = (name: string) => screen.getByText(name).closest("li")?.textContent ?? "";
-    expect(row("PRELIMINÄR")).toContain("Preliminär");
     expect(row("ÖVERFÖRING")).toContain("Intern överföring – räknas inte");
     // Ett eget val är inte en överföring, bara något som inte ska räknas (KK-39).
     expect(row("UTLÄGG")).toContain("Räknas inte");
     expect(row("UTLÄGG")).not.toContain("Intern överföring");
     expect(row("UPPDELAD")).toContain("Uppdelad");
-    expect(row("PRELIMINÄR")).toContain("Okategoriserad");
+    expect(row("OKATEGORISERAD")).toContain("Okategoriserad");
+    expect(row("OKATEGORISERAD")).not.toContain("Preliminär");
     expect(row("UPPDELAD")).not.toContain("Okategoriserad");
   });
 
@@ -232,9 +229,9 @@ describe("Transaktioner (#32, KK-4, KK-9, KK-30)", () => {
   });
 });
 
-describe("Preliminärt och etiketter (#253, KK-56-A)", () => {
-  /** Ett API som svarar med en lista och en grupp preliminära, och minns adresserna. */
-  function withPending(pending: unknown[], booked: unknown[]) {
+describe("Listan och etiketter (#253)", () => {
+  /** Ett API som svarar med en lista och minns adresserna. */
+  function withBooked(booked: unknown[]) {
     const urls: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -243,84 +240,28 @@ describe("Preliminärt och etiketter (#253, KK-56-A)", () => {
         const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
         if (url.pathname === "/api/categories" || url.pathname === "/api/accounts") return json({ items: [] });
         urls.push(url.pathname + url.search);
-        if (url.pathname === "/api/transactions/pending") return json({ items: pending, total_minor: -70000, count: pending.length });
         return json({ period: NOVEMBER, items: booked, next_cursor: null });
       }),
     );
     return urls;
   }
 
-  it("visar Preliminärt överst med antal och summa, och listar bara bokförda under", async () => {
-    const urls = withPending([tx({ id: "p1", status: "pending", counterparty: "KAFFEBAR" }), tx({ id: "p2", status: "pending", counterparty: "BIOGRAFEN" })], [tx({ id: "b1", counterparty: "BOKFÖRD BUTIK" })]);
+  it("listar bara bokförda: ingen grupp Preliminärt och ingen särskild hämtning av preliminära", async () => {
+    const urls = withBooked([tx({ id: "b1", counterparty: "BOKFÖRD BUTIK" })]);
     await at("/transaktioner");
-    const group = screen.getByRole("region", { name: "Preliminärt" });
-    expect(group.querySelector("h2")?.textContent.replace(/\s/gu, " ")).toBe(`Preliminärt2 · ${formatSek(-70000).replace(/\s/gu, " ")}`);
-    expect(within(group).getByText("KAFFEBAR").closest("li")?.textContent).toContain("Preliminär");
-    expect(within(group).queryByText("BOKFÖRD BUTIK")).toBeNull();
     expect(screen.getByText("BOKFÖRD BUTIK")).toBeDefined();
-    expect(urls.find((u) => u.startsWith("/api/transactions?"))).toContain("status=booked");
-    expect(group.compareDocumentPosition(screen.getByText("BOKFÖRD BUTIK")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("Preliminärt går att fälla ihop, och valet minns till nästa gång", async () => {
-    window.localStorage.removeItem("kronkoll.pending.collapsed");
-    withPending([tx({ id: "p1", status: "pending", counterparty: "KAFFEBAR" })], [tx({ id: "b1", counterparty: "BOKFÖRD BUTIK" })]);
-    await at("/transaktioner");
-    const toggle = screen.getByRole("button", { name: /Preliminärt/u });
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByText("KAFFEBAR")).toBeNull();
-    // Summan syns fortfarande, och de bokförda påverkas inte.
-    expect(screen.getByRole("region", { name: "Preliminärt" }).textContent).toContain("1 ·");
-    expect(screen.getByText("BOKFÖRD BUTIK")).toBeDefined();
-    expect(window.localStorage.getItem("kronkoll.pending.collapsed")).toBe("1");
-    cleanup();
-    await at("/transaktioner");
-    expect(screen.queryByText("KAFFEBAR")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Preliminärt/u }));
-    expect(screen.getByText("KAFFEBAR")).toBeDefined();
-    expect(window.localStorage.getItem("kronkoll.pending.collapsed")).toBe("0");
-    window.localStorage.removeItem("kronkoll.pending.collapsed");
-  });
-
-  it("gruppen och status-filtret försvinner när man söker, så att träffarna är alla", async () => {
-    const urls = withPending([tx({ id: "p1", status: "pending", counterparty: "KAFFEBAR" })], [tx({ id: "b1", counterparty: "BOKFÖRD BUTIK" })]);
-    await at("/transaktioner");
-    fireEvent.change(screen.getByRole("searchbox", { name: "Sök" }), { target: { value: "kaffe" } });
-    fireEvent.submit(screen.getByRole("search"));
-    await settle();
     expect(screen.queryByRole("region", { name: "Preliminärt" })).toBeNull();
-    const last = new URL(urls.filter((u) => u.startsWith("/api/transactions?")).at(-1) ?? "", "https://app.test");
-    expect(last.searchParams.has("status")).toBe(false);
-    expect(last.searchParams.get("q")).toBe("kaffe");
-  });
-
-  it("klarar sig utan gruppen när den inte går att hämta", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: RequestInfo | URL) => {
-        const path = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
-        if (path.startsWith("/api/transactions/pending")) return Promise.resolve(new Response("{}", { status: 503 }));
-        const body = path.startsWith("/api/transactions") ? { period: NOVEMBER, items: [tx({ counterparty: "ENDA" })], next_cursor: null } : { items: [] };
-        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
-      }),
-    );
-    await at("/transaktioner");
-    expect(screen.getByText("ENDA")).toBeDefined();
-    expect(screen.queryByRole("region", { name: "Preliminärt" })).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(urls.some((u) => u.startsWith("/api/transactions/pending"))).toBe(false);
+    expect(urls.filter((u) => u.startsWith("/api/transactions")).length).toBeGreaterThan(0);
+    expect(urls.some((u) => u.includes("status="))).toBe(false);
   });
 
   it("märker uttag från sparande och kända konton med text, och inkomster med plus", async () => {
-    withPending(
-      [],
-      [
-        tx({ id: "u", counterparty: "SPARKONTO", kind: "saving_withdrawal", is_internal_transfer: true, amount_minor: 100000 }),
-        tx({ id: "k1", counterparty: "UTLÄGG UT", known_account_name: "Konto A" }),
-        tx({ id: "k2", counterparty: "UTLÄGG IN", known_account_name: "Konto A", amount_minor: 5000 }),
-      ],
-    );
+    withBooked([
+      tx({ id: "u", counterparty: "SPARKONTO", kind: "saving_withdrawal", is_internal_transfer: true, amount_minor: 100000 }),
+      tx({ id: "k1", counterparty: "UTLÄGG UT", known_account_name: "Konto A" }),
+      tx({ id: "k2", counterparty: "UTLÄGG IN", known_account_name: "Konto A", amount_minor: 5000 }),
+    ]);
     await at("/transaktioner");
     const row = (name: string) => screen.getByText(name).closest("li")?.textContent ?? "";
     expect(row("SPARKONTO")).toContain("Uttag från sparande");

@@ -10,10 +10,9 @@ import { Chip, type Tone } from "../ui/Chip.tsx";
 import { signedAmount, transactionName, type Transaction } from "./transaction.ts";
 import type { Categories } from "./categories.ts";
 
-/** Etiketterna för en transaktion, som text och inte bara färg (KK-56, KK-39, KK-49, KK-55, KK-54). */
+/** Etiketterna för en transaktion, som text och inte bara färg (KK-39, KK-49, KK-55, KK-54). */
 export function labelsOf(t: Transaction): { text: string; tone: Tone }[] {
   const labels: { text: string; tone: Tone }[] = [];
-  if (t.status === "pending") labels.push({ text: "Preliminär", tone: "warning" });
   if (t.hidden) labels.push({ text: "Dold", tone: "neutral" });
   if (t.savingWithdrawal) labels.push({ text: "Uttag från sparande", tone: "primary" });
   if (!t.hidden) {

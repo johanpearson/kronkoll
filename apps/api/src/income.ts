@@ -45,7 +45,6 @@ export async function getIncomeMonth(period: string, env: { DB: D1Database }): P
           description: i.description,
           income_type: i.incomeType,
           income_source: i.incomeSource,
-          status: i.status,
           // Var pengarna kom ifrån: ett känt konto (KK-54) eller ett uteslutet konto (KK-53), annars null.
           from_known_account: i.knownAccountName,
           from_excluded_account: excluded.get(i.id) ?? null,

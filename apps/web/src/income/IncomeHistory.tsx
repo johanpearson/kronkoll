@@ -46,7 +46,6 @@ interface IncomeItem {
   readonly name: string;
   readonly type: IncomeType | null;
   readonly source: string;
-  readonly pending: boolean;
   /** Det kända kontot inbetalningen kommer från (KK-54). */
   readonly knownAccount: string | null;
   /** Det uteslutna kontot inbetalningen kommer från (KK-53). */
@@ -76,7 +75,6 @@ function toItems(body: unknown): IncomeItem[] | null {
         name,
         type: TYPES.has(type) ? (type as IncomeType) : null,
         source: typeof source === "string" ? source : "",
-        pending: field(raw, "status") === "pending",
         knownAccount: text(field(raw, "from_known_account")),
         excludedAccount: text(field(raw, "from_excluded_account")),
       },
@@ -134,7 +132,6 @@ function MonthItems({ period, reload, onChanged }: { period: string; reload: num
                 {formatDateShort(i.date)} · {incomeLabel(i.type, i.source)}
                 {i.knownAccount !== null && <Chip tone="primary">{`Från ${i.knownAccount}`}</Chip>}
                 {i.excludedAccount !== null && <Chip>{`Från ${i.excludedAccount} (uteslutet)`}</Chip>}
-                {i.pending && <Chip tone="warning">Preliminär – väntar på bokföring</Chip>}
               </>
             }
             value={formatSek(i.amountMinor)}

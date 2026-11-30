@@ -1,8 +1,7 @@
 /**
  * Synk av ett konto (KK-7-A, KK-7-B, flödet F-dataflode): hämta sida för sida, mappa till
  * ImportedTransaction, stäm av mot det som redan finns och spara. Allt eller inget per konto:
- * ett fel på sida två lämnar databasen orörd, och en avkortad hämtning sparas aldrig, eftersom
- * den annars skulle få reconcile att tro att preliminära transaktioner har försvunnit.
+ * ett fel på sida två lämnar databasen orörd, och en avkortad hämtning sparas aldrig.
  *
  * Funktionen kastar aldrig. Fel blir en felkod utan bankens svarstext, så att resultatet går att
  * logga och spara (KK-13). Fel isoleras därmed per konto.
@@ -85,7 +84,7 @@ export async function syncAccount(input: SyncAccountInput): Promise<AccountSyncR
     const fetched = dateFrom === null ? await fetchFirst(input) : await fetchAll(input, dateFrom);
     const incoming = fetched.map((tx) => toImported(account.id, tx));
     const existing = await store.forReconcile([account.id], dateFrom);
-    const result = reconcile({ existing, incoming, accountIds: [account.id], today, newId: input.newId });
+    const result = reconcile({ existing, incoming, today, newId: input.newId });
     await store.save(result);
     return { ok: true, newCount: result.inserted.length, updatedCount: result.updated.length };
   } catch (error) {

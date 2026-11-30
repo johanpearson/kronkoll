@@ -7,45 +7,13 @@ main ul.tx-days {
   list-style: none;
 }
 
-/* Dagens rubrik, och gruppen Preliminärt med sin summa på samma rad. */
+/* Dagens rubrik. */
 .tx-day {
   display: flex;
   justify-content: space-between;
   gap: var(--space-3);
   margin: var(--space-4) 0 var(--space-2);
   text-transform: none;
-}
-
-.tx-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: var(--tap);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.tx-toggle-sum {
-  margin-left: auto;
-}
-
-.tx-chevron {
-  flex: none;
-  transition: transform var(--duration-fast) var(--easing);
-}
-
-.tx-toggle[aria-expanded="false"] .tx-chevron {
-  transform: rotate(-90deg);
-}
-
-.tx-group {
-  margin-bottom: var(--space-2);
 }
 
 /* En rad: länken tar all plats, pennan eller kryssrutan ligger bredvid. */

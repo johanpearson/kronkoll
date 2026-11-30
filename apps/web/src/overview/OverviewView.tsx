@@ -1,6 +1,6 @@
-// Översikten (#31, KK-17, KK-7-C, KK-8-A, KK-38) i ny design (#254, KK-60): saldot överst med en kontroll för Bokfört eller Med
-// preliminära, saldo per konto med roll, periodens in och ut, kvar att spendera (bara med budget, KK-17-B) och trenden för tolv
-// perioder. Utan bank visas en välkomstsida. Siffrorna kommer från API:t (GET /api/overview); vyn väljer bara vilket saldo som visas.
+// Översikten (#31, KK-17, KK-7-C, KK-8-A, KK-38) i ny design (#254, KK-60): saldot överst, saldo per konto med roll, periodens
+// in och ut, kvar att spendera (bara med budget, KK-17-B) och trenden för tolv perioder. Utan bank visas en välkomstsida.
+// Siffrorna kommer från API:t (GET /api/overview).
 import { formatSek, type CardSetting, type OverviewCardId } from "@kronkoll/domain";
 import { Settings, SlidersHorizontal } from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
@@ -12,7 +12,6 @@ import { toPeriod, type Period } from "../transactions/TransactionsView.tsx";
 import { CountUp } from "../ui/charts/CountUp.tsx";
 import { Chip } from "../ui/Chip.tsx";
 import { List, ListRow } from "../ui/ListRow.tsx";
-import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Card, EmptyState, Skeleton } from "../ui/Surface.tsx";
 import { BUILT_CARDS, CARD_TITLES, readCards, UPCOMING_DAYS } from "./cards.ts";
@@ -21,7 +20,7 @@ import { BufferCard, type BufferData, type BufferPeriod } from "./BufferCard.tsx
 import { Customize } from "./Customize.tsx";
 import { ComparisonCard, LargestCard, UpcomingCard, type Anomaly, type Largest, type Upcoming } from "./InsightCards.tsx";
 import { HistoryCard, type BalancePoint } from "./HistoryCard.tsx";
-import { balanceTotals, saveBalanceMode, shownBalance, storedBalanceMode, type BalanceAccount, type BalanceMode } from "./balance.ts";
+import { balanceTotals, type BalanceAccount } from "./balance.ts";
 
 /** Bytet av saldo ska kännas direkt (KK-60-C, KK-65-B). */
 const SWITCH_MS = 250;
@@ -118,18 +117,13 @@ async function fetchOverview(): Promise<Overview | null> {
       const name = field(a, "name");
       const bank = field(a, "bank");
       const balance = field(a, "balance_minor");
-      const booked = field(a, "booked_minor");
-      const available = field(a, "available_minor");
       const role = field(a, "role");
-      const fallback = Number.isSafeInteger(balance) ? (balance as number) : null;
       return {
         id: typeof id === "string" ? id : "",
         name: typeof name === "string" ? name : "Konto",
         bank: typeof bank === "string" ? bank : null,
         role: role === "buffer" ? "buffer" : "spending",
-        // En sparad kopia från före #252 har bara balance_minor. Då visas det för båda lägena.
-        bookedMinor: Number.isSafeInteger(booked) ? (booked as number) : fallback,
-        availableMinor: Number.isSafeInteger(available) ? (available as number) : fallback,
+        balanceMinor: Number.isSafeInteger(balance) ? (balance as number) : null,
       };
     }),
     anomalies: Array.isArray(field(body, "anomalies"))
@@ -212,12 +206,12 @@ function TrendChart({ trend }: { trend: readonly TrendPoint[] }) {
 
 const ROLE_LABEL = { spending: "Inkomst/Utgift", buffer: "Buffert" } as const;
 
-function AccountList({ accounts, mode }: { accounts: readonly BalanceAccount[]; mode: BalanceMode }) {
+function AccountList({ accounts }: { accounts: readonly BalanceAccount[] }) {
   return (
     <Card title="Konton">
       <List label="Konton">
         {accounts.map((a) => {
-          const value = shownBalance(a, mode);
+          const value = a.balanceMinor;
           return (
             <ListRow
               key={a.id}
@@ -237,30 +231,16 @@ function AccountList({ accounts, mode }: { accounts: readonly BalanceAccount[]; 
   );
 }
 
-/** Saldot överst (KK-60-A): Inkomst/Utgift stort, Buffert under, och skillnaden mot bokfört i text när preliminära ingår. */
-function BalanceCard({ accounts, mode, onMode }: { accounts: readonly BalanceAccount[]; mode: BalanceMode; onMode: (mode: BalanceMode) => void }) {
-  const totals = balanceTotals(accounts, mode);
-  let pending = "";
-  if (mode === "available") {
-    pending = totals.pendingMinor === 0 ? "Inga preliminära just nu" : `${totals.pendingMinor > 0 ? "+" : ""}${formatSek(totals.pendingMinor)} preliminärt`;
-  }
+/** Saldot överst (KK-60-A): Inkomst/Utgift stort och Buffert under. */
+function BalanceCard({ accounts }: { accounts: readonly BalanceAccount[] }) {
+  const totals = balanceTotals(accounts);
   return (
     <Card>
-      <SegmentedControl
-        label="Saldo"
-        options={[
-          { value: "booked", label: "Bokfört" },
-          { value: "available", label: "Med preliminära" },
-        ]}
-        value={mode}
-        onChange={onMode}
-      />
       <div>
         <p className="ui-caption">Inkomst/Utgift</p>
         <p className="ui-display">
           <CountUp valueMinor={totals.spendingMinor} className="ui-amount" durationMs={SWITCH_MS} />
         </p>
-        {pending !== "" && <p className="ui-body">{pending}</p>}
       </div>
       {totals.hasBuffer && (
         <p className="ui-body">
@@ -316,15 +296,10 @@ type State = { readonly kind: "loading" } | { readonly kind: "error" } | { reado
 export function OverviewView() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [reload, setReload] = useState(0);
-  const [mode, setMode] = useState<BalanceMode>(storedBalanceMode);
   // Ordningen på korten medan den sparas, och efteråt tills översikten hämtas om (KK-61-A).
   const [layout, setLayout] = useState<CardSetting[] | null>(null);
   const [customizing, setCustomizing] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
-  const chooseMode = (next: BalanceMode) => {
-    setMode(next);
-    saveBalanceMode(next);
-  };
 
   useEffect(() => {
     let current = true;
@@ -432,14 +407,14 @@ export function OverviewView() {
           <Link to={`/installningar/koppling/${encodeURIComponent(c.id)}`}>Förnya med BankID</Link>
         </p>
       ))}
-      <BalanceCard accounts={o.accounts} mode={mode} onMode={chooseMode} />
+      <BalanceCard accounts={o.accounts} />
       <Card title="Den här perioden">
         <List label="Periodens in och ut">
           <ListRow label="In" value={formatSek(o.incomeMinor)} />
           <ListRow label="Ut" value={formatSek(o.expenseMinor)} />
         </List>
       </Card>
-      {o.accounts.length > 0 && <AccountList accounts={o.accounts} mode={mode} />}
+      {o.accounts.length > 0 && <AccountList accounts={o.accounts} />}
       {cardOrder.map((card) => (
         <Fragment key={card.id}>{cardNodes[card.id]}</Fragment>
       ))}

@@ -28,9 +28,9 @@ describe("syntetisk testdata (KK-13-B)", () => {
   });
 
   it("låter ett test skriva över enskilda fält", () => {
-    const tx = syntheticTransaction(createRng(1), 0, { amountMinor: -124000, status: "pending" });
+    const tx = syntheticTransaction(createRng(1), 0, { amountMinor: -124000, description: "FIKTIV TEST" });
     expect(tx.amountMinor).toBe(-124000);
-    expect(tx.status).toBe("pending");
+    expect(tx.description).toBe("FIKTIV TEST");
   });
 
   it("slumptalen ligger i [0, 1)", () => {

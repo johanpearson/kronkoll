@@ -86,7 +86,7 @@ describe("topExpenses: största utgifterna i perioden (KK-24-C)", () => {
   it("räknar inte inkomster, interna, borttagna, andra perioder eller överföringskategorier", () => {
     const skipped = [tx(5_000, LIVSMEDEL), tx(-900, LIVSMEDEL, { internal: true }), tx(-900, LIVSMEDEL, { status: "removed" }), tx(-900, LIVSMEDEL, { date: "2026-10-31" }), tx(-900, SPARANDE)];
     expect(topExpenses({ period: NOVEMBER, transactions: skipped, splits: new Map(), categories })).toEqual([]);
-    expect(topExpenses({ period: NOVEMBER, transactions: [tx(-1, LIVSMEDEL, { status: "pending" })], splits: new Map(), categories })).toHaveLength(1);
+    expect(topExpenses({ period: NOVEMBER, transactions: [tx(-1, LIVSMEDEL)], splits: new Map(), categories })).toHaveLength(1);
   });
 
   it("tar bara med det antal som efterfrågas och bryter lika belopp på datum, nyast först", () => {

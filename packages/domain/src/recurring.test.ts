@@ -80,7 +80,6 @@ describe("recurringCharges: återkommande dragningar (KK-24-A)", () => {
     const between = charge("Netflix", "2026-09-30", 149);
     const variants: Partial<RecurringTransaction>[] = [{ status: "removed" }, { internal: true }, { amountMinor: kr(149) }, { amountMinor: 0 }];
     for (const extra of variants) expect(recurringCharges([...base, { ...between, ...extra }], TODAY)).toHaveLength(1);
-    expect(recurringCharges([...base, { ...between, status: "pending" }], TODAY)).toEqual([]);
     expect(recurringCharges(base.map((t) => ({ ...t, counterpartyNorm: "" })), TODAY)).toEqual([]);
   });
 

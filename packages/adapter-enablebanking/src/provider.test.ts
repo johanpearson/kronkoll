@@ -5,7 +5,7 @@ import { createEnableBankingProvider } from "./provider.ts";
 /** Svar formade som Enable Bankings API, med påhittade värden (KK-13). */
 type Routes = Record<string, unknown>;
 
-function fakeApi(routes: Routes, status = 200, now?: () => number) {
+function fakeApi(routes: Routes, status = 200) {
   const calls: { method: string; url: URL; auth: string | null }[] = [];
   const fetchImpl = (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
@@ -15,7 +15,7 @@ function fakeApi(routes: Routes, status = 200, now?: () => number) {
     if (body === undefined) return Promise.resolve(new Response("not found", { status: 404 }));
     return Promise.resolve(new Response(JSON.stringify(body), { status }));
   };
-  const provider = createEnableBankingProvider({ signer: { sign: () => Promise.resolve("jwt-test") }, fetch: fetchImpl, ...(now ? { now } : {}) });
+  const provider = createEnableBankingProvider({ signer: { sign: () => Promise.resolve("jwt-test") }, fetch: fetchImpl });
   return { provider, calls };
 }
 
@@ -94,14 +94,28 @@ describe("transaktioner (KK-5-C, KK-11-C)", () => {
     });
   });
 
-  it("en insättning har positivt belopp och avsändaren som motpart; preliminära har inget bokföringsdatum", async () => {
+  it("en insättning har positivt belopp och avsändaren som motpart", async () => {
     const { provider } = fakeApi({
       "/accounts/a/transactions": {
-        transactions: [tx({ credit_debit_indicator: "CRDT", status: "PDNG", booking_date: null, entry_reference: null, transaction_id: "tid-9", debtor: { name: "Prov Arbetsgivare AB" } })],
+        transactions: [tx({ credit_debit_indicator: "CRDT", entry_reference: null, transaction_id: "tid-9", debtor: { name: "Prov Arbetsgivare AB" } })],
       },
     });
     const [t] = (await provider.transactions("a", { dateFrom: "2026-08-01", continuationKey: null })).transactions;
-    expect(t).toMatchObject({ status: "pending", bookingDate: null, amountMinor: 12550, counterparty: "Prov Arbetsgivare AB", providerTxId: "tid-9" });
+    expect(t).toMatchObject({ status: "booked", bookingDate: "2026-11-03", amountMinor: 12550, counterparty: "Prov Arbetsgivare AB", providerTxId: "tid-9" });
+  });
+
+  it("hoppar över preliminära rader (PDNG), även de med datum framåt, så att bara bokförda sparas", async () => {
+    const { provider } = fakeApi({
+      "/accounts/a/transactions": {
+        transactions: [
+          tx({ status: "PDNG", booking_date: null, entry_reference: "pending-1" }),
+          tx({ status: "PDNG", credit_debit_indicator: "CRDT", transaction_date: "2099-01-01", booking_date: null, entry_reference: "pending-2" }),
+          tx({ entry_reference: "booked-1" }),
+        ],
+      },
+    });
+    const page = await provider.transactions("a", { dateFrom: "2026-08-01", continuationKey: null });
+    expect(page.transactions.map((t) => t.providerTxId)).toEqual(["booked-1"]);
   });
 
   it("hoppar över informationsrader, saknar motpart utan att fela och kortar beskrivningen till 140 tecken", async () => {
@@ -213,14 +227,14 @@ describe("kontraktssviten (KK-14-B, V-c-provider)", () => {
       "/accounts/card-1/details": { product: "Visa", cash_account_type: "CARD" },
       "/accounts/acc-1/balances": { balances: [{ balance_type: "CLBD", balance_amount: { currency: "SEK", amount: "10.00" } }] },
       "/accounts/card-1/balances": { balances: [] },
-      "/accounts/acc-1/transactions": { transactions: [tx({}), tx({ entry_reference: "ref-2", status: "PDNG", booking_date: null })], continuation_key: "sida2" },
+      "/accounts/acc-1/transactions": { transactions: [tx({}), tx({ entry_reference: "ref-2", status: "PDNG", booking_date: null }), tx({ entry_reference: "ref-4", transaction_date: "2026-09-01" })], continuation_key: "sida2" },
       "/accounts/acc-1/transactions?sida2": { transactions: [tx({ entry_reference: "ref-3", transaction_date: "2026-08-01" })] },
       "/accounts/card-1/transactions": { transactions: [tx({ status: "INFO" })] },
     });
     expect(await runProviderContract(provider, "s1")).toEqual({
       accounts: [
-        { type: "checking", balanceType: "CLBD", pages: 2, booked: 2, pending: 1, oldest: "2026-08-01" },
-        { type: "credit_card", balanceType: null, pages: 1, booked: 0, pending: 0, oldest: null },
+        { type: "checking", balanceType: "CLBD", pages: 2, booked: 3, oldest: "2026-08-01" },
+        { type: "credit_card", balanceType: null, pages: 1, booked: 0, oldest: null },
       ],
       failures: [],
     });
@@ -231,33 +245,11 @@ describe("tecknet på beloppet", () => {
   it.each([
     ["DBIT med positivt belopp", { credit_debit_indicator: "DBIT", transaction_amount: { currency: "SEK", amount: "6233.00" } }, -623300],
     ["DBIT med negativt belopp", { credit_debit_indicator: "DBIT", transaction_amount: { currency: "SEK", amount: "-6233.00" } }, -623300],
-    ["CRDT med negativt belopp, som en preliminär dragning", { credit_debit_indicator: "CRDT", status: "PDNG", transaction_amount: { currency: "SEK", amount: "-6233.00" } }, -623300],
+    ["CRDT med negativt belopp, som en dragning", { credit_debit_indicator: "CRDT", transaction_amount: { currency: "SEK", amount: "-6233.00" } }, -623300],
     ["CRDT med positivt belopp", { credit_debit_indicator: "CRDT", transaction_amount: { currency: "SEK", amount: "6233.00" } }, 623300],
   ])("%s", async (_, overrides, amountMinor) => {
     const { provider } = fakeApi({ "/accounts/a/transactions": { transactions: [tx(overrides)] } });
     const page = await provider.transactions("a", { dateFrom: "2026-11-01", continuationKey: null });
     expect(page.transactions[0]?.amountMinor).toBe(amountMinor);
-  });
-});
-
-describe("kommande betalningar (preliminära med datum framåt)", () => {
-  const NOW = () => Date.parse("2026-11-29T10:00:00Z");
-  const amountFor = async (overrides: Record<string, unknown>) => {
-    const { provider } = fakeApi({ "/accounts/a/transactions": { transactions: [tx(overrides)] } }, 200, NOW);
-    return (await provider.transactions("a", { dateFrom: "2026-11-01", continuationKey: null })).transactions[0]?.amountMinor;
-  };
-  const credit = { credit_debit_indicator: "CRDT", status: "PDNG", booking_date: null, transaction_amount: { currency: "SEK", amount: "6233.00" } };
-
-  it("en preliminär CRDT med positivt belopp och datum i morgon är en dragning", async () => {
-    expect(await amountFor({ ...credit, transaction_date: "2026-11-30" })).toBe(-623300);
-  });
-
-  it("samma rad med datum idag eller före är en riktig insättning", async () => {
-    expect(await amountFor({ ...credit, transaction_date: "2026-11-29" })).toBe(623300);
-    expect(await amountFor({ ...credit, transaction_date: "2026-11-20" })).toBe(623300);
-  });
-
-  it("en bokförd rad påverkas inte av datumet", async () => {
-    expect(await amountFor({ ...credit, status: "BOOK", transaction_date: "2026-11-30" })).toBe(623300);
   });
 });

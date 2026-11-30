@@ -93,7 +93,7 @@ const ITEMS = {
   period: "2026-10",
   items: [
     { id: "t2", date: "2026-10-26", amount_minor: 3361000, counterparty: "Påhittade Bygg AB", description: "", income_type: "salary", income_source: "learned" },
-    { id: "t1", date: "2026-10-12", amount_minor: 42000, counterparty: "", description: "<b>Swish</b> från Anna", income_type: null, income_source: "none", status: "pending" },
+    { id: "t1", date: "2026-10-12", amount_minor: 42000, counterparty: "", description: "<b>Swish</b> från Anna", income_type: null, income_source: "none" },
     { id: "t0", date: "2026-10-02", amount_minor: 100, counterparty: " ", description: "", income_type: "other", income_source: "manual" },
   ],
 };
@@ -112,7 +112,7 @@ describe("Inkomst: vad som räknas (KK-46)", () => {
     const items = within(screen.getByRole("list", { name: "Inbetalningar Oktober 2026" })).getAllByRole("listitem");
     expect(items.map((i) => i.textContent)).toEqual([
       `Påhittade Bygg AB26 okt. 2026 · Lön (inlärd regel)${formatSek(3361000)}`,
-      `<b>Swish</b> från Anna12 okt. 2026 · Inte klassadPreliminär – väntar på bokföring${formatSek(42000)}`,
+      `<b>Swish</b> från Anna12 okt. 2026 · Inte klassad${formatSek(42000)}`,
       `Okänd avsändare2 okt. 2026 · Övrigt (vald av dig)${formatSek(100)}`,
     ]);
     // Banktexten är text, inte HTML (KK-30).

@@ -172,8 +172,8 @@
       "id": "KK-9",
       "title": "Deduplicering och preliminära transaktioner",
       "normative_strength": "must",
-      "statement": "Samma transaktion får aldrig lagras två gånger mellan hämtningar. Preliminära (PDNG) och bokförda (BOOK) transaktioner ska hanteras så att en preliminär ersätts av sin bokförda motsvarighet och att försvunna preliminära tas bort.",
-      "verification_note": "Unit-tester (TDD) för dedup- och matchningsalgoritmen med syntetiska fixtures, plus egenskapsbaserade tester (upprepad import ger samma resultat).",
+      "statement": "Samma transaktion får aldrig lagras två gånger mellan hämtningar. Bara bokförda (BOOK) transaktioner hämtas och sparas. Preliminära (PDNG) hoppas över (ändrat 2026-11-30: de gav dubbletter och kvarglömda rader när banken bytte id eller text vid bokföring).",
+      "verification_note": "Unit-tester (TDD) för dedup- och matchningsalgoritmen med syntetiska fixtures, plus egenskapsbaserade tester (upprepad import ger samma resultat). Adaptern testas på att PDNG hoppas över, och migrering 0032 på gammal data.",
       "acceptance_criteria": [
         {
           "id": "KK-9-A",
@@ -183,15 +183,11 @@
         },
         {
           "id": "KK-9-B",
-          "given": "en preliminär transaktion som senare levereras som bokförd (ev. med annat id eller datum)",
-          "when": "den bokförda importeras",
-          "then": "ersätts den preliminära, kategori och uppdelning behålls och status blir Bokförd"
+          "text": "Struken 2026-11-30: preliminära hämtas inte längre, så det finns ingen preliminär att ersätta. Ursprungligen: en preliminär som senare levereras som bokförd ersätts, och kategori och uppdelning behålls."
         },
         {
           "id": "KK-9-C",
-          "given": "en preliminär transaktion som inte finns kvar i bankens svar efter 10 dagar",
-          "when": "synken körs",
-          "then": "markeras den som borttagen och räknas inte längre i budget"
+          "text": "Struken 2026-11-30: det finns inga preliminära att ta bort. Migrering 0032 raderar de som redan sparats, och raderna som markerats som borttagna."
         }
       ]
     },
@@ -341,7 +337,7 @@
         },
         {
           "id": "KK-17-B",
-          "text": "\"Kvar att spendera\" = budgeterade utgifter för månaden − utfall hittills (bokförda + preliminära), med kvar per dag till månadens slut. Kortet visas bara när perioden har en budget; utan budget visas ingenting där (ändrat 2026-11-27, ägarens beslut)."
+          "text": "\"Kvar att spendera\" = budgeterade utgifter för månaden − utfall hittills (bokförda), med kvar per dag till månadens slut. Kortet visas bara när perioden har en budget; utan budget visas ingenting där (ändrat 2026-11-27, ägarens beslut)."
         },
         {
           "id": "KK-17-C",
@@ -1109,34 +1105,34 @@
     },
     {
       "id": "KK-56",
-      "title": "Preliminära transaktioner som i en bankapp",
-      "normative_strength": "must",
-      "statement": "Bankens preliminära transaktioner (PDNG) hanteras som i andra bankappar: de syns för sig, kan hanteras som vilken transaktion som helst, ersätts av den bokförda utan att något av användarens val försvinner och ger ett disponibelt saldo vid sidan av det bokförda. Bygger på KK-9. (Ägarens önskemål 2026-11-27, #252.)",
+      "title": "Preliminära transaktioner som i en bankapp (struken 2026-11-30)",
+      "normative_strength": "should",
+      "statement": "Struken av ägaren 2026-11-30: preliminära transaktioner hämtas, sparas och visas inte längre, och all hantering av dem är borttagen ur appen, API:t och databasen. Ursprunglig lydelse: Bankens preliminära transaktioner (PDNG) hanteras som i andra bankappar: de syns för sig, kan hanteras som vilken transaktion som helst, ersätts av den bokförda utan att något av användarens val försvinner och ger ett disponibelt saldo vid sidan av det bokförda. Bygger på KK-9. (Ägarens önskemål 2026-11-27, #252.)",
       "verification_note": "Unit-tester (TDD) för saldona och avstämningen med Skandias format som fasta testfall och egenskapstester; API-test av grupp, summor och saldon; E2E av gruppen Preliminärt.",
       "acceptance_criteria": [
         {
           "id": "KK-56-A",
-          "text": "Antagande: i Transaktioner ligger preliminära överst i en egen grupp Preliminärt med sin summa, och inte bland dagarna. Varje rad har etiketten Preliminär i text, inte bara färg. Dagens grupper visar bara bokförda."
+          "text": "Struken 2026-11-30. Ursprungligen: Antagande: i Transaktioner ligger preliminära överst i en egen grupp Preliminärt med sin summa, och inte bland dagarna. Varje rad har etiketten Preliminär i text, inte bara färg. Dagens grupper visar bara bokförda."
         },
         {
           "id": "KK-56-B",
-          "text": "En preliminär kan kategoriseras, delas, döljas och markeras Räknas inte som vilken transaktion som helst. När den bokförda kommer, även med annat id, datum eller ett belopp som skiljer några kronor, ersätts den och allt användaren gjort följer med (KK-9-B). Regler tillämpas igen om kategorin inte är manuell."
+          "text": "Struken 2026-11-30. Ursprungligen: En preliminär kan kategoriseras, delas, döljas och markeras Räknas inte som vilken transaktion som helst. När den bokförda kommer, även med annat id, datum eller ett belopp som skiljer några kronor, ersätts den och allt användaren gjort följer med (KK-9-B). Regler tillämpas igen om kategorin inte är manuell."
         },
         {
           "id": "KK-56-C",
-          "text": "En preliminär som försvinner hos banken tas bort enligt KK-9-C och syns inte i några summor."
+          "text": "Struken 2026-11-30. Ursprungligen: En preliminär som försvinner hos banken tas bort enligt KK-9-C och syns inte i några summor."
         },
         {
           "id": "KK-56-D",
-          "text": "Antagande: Budget och Kvar att spendera räknar med preliminära (som KK-17-B). I Budget visas hur mycket av utfallet som är preliminärt."
+          "text": "Struken 2026-11-30. Ursprungligen: Antagande: Budget och Kvar att spendera räknar med preliminära (som KK-17-B). I Budget visas hur mycket av utfallet som är preliminärt."
         },
         {
           "id": "KK-56-E",
-          "text": "Tecknet stämmer alltid: en preliminär utgift är negativ och en preliminär insättning positiv. Skandias format är fasta testfall."
+          "text": "Struken 2026-11-30. Ursprungligen: Tecknet stämmer alltid: en preliminär utgift är negativ och en preliminär insättning positiv. Skandias format är fasta testfall."
         },
         {
           "id": "KK-56-F",
-          "text": "Domänen ger två saldon per konto, Bokfört och Disponibelt (bokfört minus preliminära utgifter plus preliminära insättningar). Vilken saldotyp banken skickar, och om de preliminära redan är inräknade, är kontrollerat och dokumenterat."
+          "text": "Struken 2026-11-30. Ursprungligen: Domänen ger två saldon per konto, Bokfört och Disponibelt (bokfört minus preliminära utgifter plus preliminära insättningar). Vilken saldotyp banken skickar, och om de preliminära redan är inräknade, är kontrollerat och dokumenterat."
         }
       ]
     },
@@ -1229,22 +1225,22 @@
     },
     {
       "id": "KK-60",
-      "title": "Saldo med och utan preliminära",
+      "title": "Saldo (bokfört)",
       "normative_strength": "must",
-      "statement": "Översikten visar saldot tydligt både som bokfört och med preliminära utgifter och inkomster, och användaren byter mellan dem med en kontroll. (Ägarens önskemål 2026-11-27, #254.)",
-      "verification_note": "Komponenttest av kontrollen och summorna; API-test att /api/overview ger bokfört och disponibelt bakåtkompatibelt; E2E, axe och Lighthouse på /.",
+      "statement": "Översikten visar saldot (Inkomst/Utgift och Buffert) som bankens bokförda saldo. Valet Bokfört | Med preliminära är struket 2026-11-30 eftersom preliminära inte längre hämtas. (Ägarens önskemål 2026-11-27, #254.)",
+      "verification_note": "Komponenttest av summorna; API-test av /api/overview; E2E, axe och Lighthouse på /.",
       "acceptance_criteria": [
         {
           "id": "KK-60-A",
-          "text": "Överst visas totalsaldot för Inkomst/Utgift och Buffert (KK-53-D) stort, med en segmentkontroll Bokfört | Med preliminära. Valet sparas på enheten. Med preliminära visas också skillnaden i text, t.ex. \"−1 240 kr preliminärt\"."
+          "text": "Överst visas totalsaldot för Inkomst/Utgift och Buffert (KK-53-D) stort. Segmentkontrollen Bokfört | Med preliminära och skillnaden mot preliminära är struken 2026-11-30."
         },
         {
           "id": "KK-60-B",
-          "text": "Saldot per konto följer samma val. Varje konto visar sin roll som en liten etikett."
+          "text": "Saldot per konto visas med kontots roll som en liten etikett."
         },
         {
           "id": "KK-60-C",
-          "text": "Bytet animeras (siffrorna räknas om, ≤ 250 ms, KK-65-B)."
+          "text": "Siffrorna räknas upp när vyn visas (≤ 250 ms, KK-65-B). Bytet mellan lägen är struket 2026-11-30."
         },
         {
           "id": "KK-60-D",
@@ -1430,7 +1426,7 @@
         },
         {
           "id": "KK-66-C",
-          "text": "Den del av utfallet som är preliminär visas i stapeln och i siffrorna (KK-56-D)."
+          "text": "Struken 2026-11-30: den preliminära delen av utfallet visas inte längre, eftersom preliminära inte hämtas (KK-56-D)."
         },
         {
           "id": "KK-66-D",

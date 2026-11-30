@@ -14,13 +14,12 @@ const CATEGORIES = [
   { id: "boende", parent_id: null, name: "Boende", kind: "expense", archived: false },
 ];
 
-function transaction(id: string, date: string, amountMinor: number, counterparty: string, status: "booked" | "pending" = "booked") {
+function transaction(id: string, date: string, amountMinor: number, counterparty: string) {
   return {
     id,
     account_id: "acc_1",
-    status,
     transaction_date: date,
-    booking_date: status === "pending" ? null : date,
+    booking_date: date,
     amount_minor: amountMinor,
     counterparty,
     description: "",
@@ -37,8 +36,6 @@ export const FAKE_BANK = "https://bank.example.test";
 const OVERVIEW = {
   period: NOVEMBER,
   balance_minor: 4831240,
-  // Ett preliminärt köp på Vardag på 412,50 kr (KK-56-F).
-  balances: { booked_minor: 4831240, available_minor: 4789990, pending_minor: -41250 },
   income_minor: 4125000,
   expense_minor: 2341800,
   net_minor: 1783200,
@@ -51,9 +48,9 @@ const OVERVIEW = {
   connections: [{ id: "c1", bank: "Exempelbanken", status: "active", consent_expires_on: "2027-05-01", consent_days_left: 167 }],
   // Ett konto utan saldo, så att axe och Lighthouse även granskar "Saldo saknas" (KK-38-B).
   accounts: [
-    { id: "acc_1", name: "Vardag", bank: "Exempelbanken", role: "spending", balance_minor: 1852790, booked_minor: 1852790, available_minor: 1811540 },
-    { id: "acc_2", name: "Sparkonto ••7712", bank: "Exempelbanken", role: "buffer", balance_minor: 2978450, booked_minor: 2978450, available_minor: 2978450 },
-    { id: "acc_3", name: "Kort ••1190", bank: "Exempelbanken", role: "spending", balance_minor: null, booked_minor: null, available_minor: null },
+    { id: "acc_1", name: "Vardag", bank: "Exempelbanken", role: "spending", balance_minor: 1852790 },
+    { id: "acc_2", name: "Sparkonto ••7712", bank: "Exempelbanken", role: "buffer", balance_minor: 2978450 },
+    { id: "acc_3", name: "Kort ••1190", bank: "Exempelbanken", role: "spending", balance_minor: null },
   ],
   buffer: {
     period: "2026-11",
@@ -123,14 +120,12 @@ export async function useFakeApi(
     transaction("t1", "2026-11-12", -41250, "Hörnbutiken Exempelvägen"),
     transaction("t2", "2026-11-05", -18900, "Hörnbutiken Exempelvägen"),
     transaction("t3", "2026-11-03", -129900, "Påhittade Möbler AB"),
-    // En preliminär (KK-56-A): visas i gruppen Preliminärt, inte i dagarnas lista.
-    transaction("t4", "2026-11-13", -5900, "Kaffebaren Exempel", "pending"),
   ];
   const budgets = new Map<string, { category_id: string; budget_minor: number }[]>();
   /** Dolda transaktioner (KK-49). */
   const hiddenIds = new Set<string>();
   const salary = {
-    id: "lon1", account: { id: "acc_1", name: "Vardag", type: "checking" }, status: "booked", transaction_date: "2026-11-25", booking_date: "2026-11-25",
+    id: "lon1", account: { id: "acc_1", name: "Vardag", type: "checking" }, transaction_date: "2026-11-25", booking_date: "2026-11-25",
     amount_minor: 3361000, counterparty: "", counterparty_norm: "EXEMPELFÖRETAGET AB", description: "EXEMPELFÖRETAGET AB LÖN", category_id: null, category_source: "none",
     is_internal_transfer: false, manual_transfer: null, income_type: "other", income_source: "template", transfer_pair: null, splits: [],
     // Varför fick den här kategorin? (KK-58-D). Ingen kategori, och ingen regel träffar.
@@ -200,7 +195,6 @@ export async function useFakeApi(
       return {
         category_id: categoryId,
         actual_minor: actual,
-        pending_minor: key === "2026-11" && categoryId === "mat" ? 41250 : 0,
         budget_minor: planned,
         remaining_minor: planned === null ? null : planned - actual,
         percent: planned === null ? null : Math.round((actual / planned) * 100),
@@ -214,7 +208,6 @@ export async function useFakeApi(
       lines,
       groups,
       uncategorized_minor: 0,
-      uncategorized_pending_minor: 0,
       total_budget_minor: total((g) => g.budget_minor),
       total_actual_minor: total((g) => g.actual_minor),
       excluded_internal_minor: 0,
@@ -390,14 +383,8 @@ export async function useFakeApi(
     }
     if (path === "/api/transactions") {
       const wantHidden = query.get("hidden") === "true";
-      const status = query.get("status");
-      const items = transactions.filter((t) => hiddenIds.has(t.id) === wantHidden && (status === null || t.status === status));
+      const items = transactions.filter((t) => hiddenIds.has(t.id) === wantHidden);
       return [200, { period: NOVEMBER, items: items.map((t) => ({ ...t, hidden: hiddenIds.has(t.id) })), next_cursor: null }];
-    }
-    // Gruppen Preliminärt (KK-56-A): alla preliminära som inte är dolda, med summa.
-    if (path === "/api/transactions/pending") {
-      const items = transactions.filter((t) => t.status === "pending" && !hiddenIds.has(t.id));
-      return [200, { items: items.map((t) => ({ ...t, hidden: false })), total_minor: items.reduce((sum, t) => sum + t.amount_minor, 0), count: items.length }];
     }
     // Kända konton (KK-54): lista, förhandsvisning, spara och ta bort.
     if (path === "/api/known-accounts" && method === "GET") return [200, { known_accounts: knownAccounts }];

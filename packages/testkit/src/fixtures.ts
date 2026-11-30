@@ -23,7 +23,7 @@ export interface SyntheticTransaction {
   readonly amountMinor: number;
   readonly counterparty: FictionalCounterparty;
   readonly description: string;
-  readonly status: "pending" | "booked";
+  readonly status: "booked";
 }
 
 export interface SyntheticOptions {
@@ -71,7 +71,7 @@ export function syntheticTransaction(
     amountMinor: isIncome ? magnitude : -magnitude,
     counterparty,
     description: `FIKTIV ${counterparty.toUpperCase()}`,
-    status: rng() < 0.1 ? "pending" : "booked",
+    status: "booked",
     ...overrides,
   };
 }

@@ -37,7 +37,7 @@ export async function getBudget(request: Request, env: { DB: D1Database }, key: 
     const input = { period, transactions, splits, categories };
     const outcome = budgetOutcome({ ...input, lines });
     const byMain = budgetByMainCategory({ ...input, lines });
-    const figures = (f: BudgetFigures) => ({ category_id: f.categoryId, budget_minor: f.budgetMinor, actual_minor: f.actualMinor, pending_minor: f.pendingMinor, remaining_minor: f.remainingMinor, percent: f.percent, over: f.over });
+    const figures = (f: BudgetFigures) => ({ category_id: f.categoryId, budget_minor: f.budgetMinor, actual_minor: f.actualMinor, remaining_minor: f.remainingMinor, percent: f.percent, over: f.over });
     const spending = [...spendingByCategory(input)]
       .map(([categoryId, actual]) => ({ category_id: categoryId, actual_minor: actual }))
       .sort((a, b) => (a.category_id ?? "").localeCompare(b.category_id ?? ""));
@@ -61,7 +61,6 @@ export async function getBudget(request: Request, env: { DB: D1Database }, key: 
         // Per huvudkategori, med underkategorierna summerade uppåt (KK-20-A, KK-20-B).
         groups: byMain.groups.map((g) => ({ ...figures(g), subcategories: g.subcategories.map(figures) })),
         uncategorized_minor: byMain.uncategorizedMinor,
-        uncategorized_pending_minor: byMain.uncategorizedPendingMinor,
       },
       200,
     );

@@ -130,35 +130,6 @@ describe("hämta, stäm av och spara ett konto (KK-7-A)", () => {
     await run(fakeBank([onePage([bankTx({ providerTxId: "a", description: "x".repeat(300) })])]).provider, store);
     expect(state.rows[0]?.description).toHaveLength(140);
   });
-
-  it("en preliminär som bokförs med lite annat belopp blir samma rad (20 %)", async () => {
-    const { store, state } = memoryStore();
-    await run(fakeBank([onePage([bankTx({ status: "pending", providerTxId: "p", bookingDate: null, amountMinor: -10000 })])]).provider, store);
-    const id = state.rows[0]?.id;
-    const result = await run(fakeBank([onePage([bankTx({ providerTxId: "b", amountMinor: -11000 })])]).provider, store);
-    expect(result).toEqual({ ok: true, newCount: 0, updatedCount: 1 });
-    expect(state.rows).toHaveLength(1);
-    expect(state.rows[0]).toMatchObject({ id, status: "booked", amountMinor: -11000 });
-  });
-
-  it("en preliminär som banken slutat skicka markeras som borttagen efter 10 dagar", async () => {
-    const old: StoredTransaction = {
-      id: "tx_old",
-      accountId: "acc_1",
-      providerTxId: "p",
-      status: "pending",
-      transactionDate: "2026-11-01",
-      bookingDate: null,
-      amountMinor: -700,
-      counterpartyNorm: "KIOSK",
-      counterparty: "KIOSK",
-      description: "",
-      lastSeenOn: "2026-11-02",
-    };
-    const { store, state } = memoryStore([old]);
-    expect(await run(fakeBank([onePage([])]).provider, store)).toEqual({ ok: true, newCount: 0, updatedCount: 1 });
-    expect(state.rows[0]?.status).toBe("removed");
-  });
 });
 
 describe("fel isoleras och lämnar inget halvt resultat (KK-7-B)", () => {
@@ -183,7 +154,7 @@ describe("fel isoleras och lämnar inget halvt resultat (KK-7-B)", () => {
     expect(JSON.stringify(result)).not.toContain("1234");
   });
 
-  it("fler sidor än gränsen räknas som misslyckat, så att en avkortad hämtning aldrig markerar preliminära som borttagna", async () => {
+  it("fler sidor än gränsen räknas som misslyckat, så att en avkortad hämtning aldrig sparas", async () => {
     const { store, state } = memoryStore();
     const endless = fakeBank(Array.from({ length: 10 }, (_, i) => ({ transactions: [bankTx({ providerTxId: `t${String(i)}` })], continuationKey: `k${String(i)}` })));
     expect(await run(endless.provider, store, { maxPages: 3 })).toEqual({ ok: false, error: "FAILED" });

@@ -225,6 +225,13 @@
       "when": 1795942004225,
       "tag": "0031_drop_planned_items",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1796017317826,
+      "tag": "0032_drop_pending_transactions",
+      "breakpoints": true
     }
   ]
 }

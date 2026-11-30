@@ -20,7 +20,7 @@ export interface BankAccount {
 
 export interface ProviderTransaction {
   readonly providerTxId: string | null;
-  readonly status: "pending" | "booked";
+  readonly status: "booked";
   readonly transactionDate: string;
   readonly bookingDate: string | null;
   readonly amountMinor: number;

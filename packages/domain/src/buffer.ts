@@ -5,7 +5,7 @@
  *   från ett uteslutet konto (räknat på bufferten).
  * - Uttaget: uttag från sparande, räknat på Inkomst/Utgift-kontot. Det är varken inkomst eller utgift.
  *
- * Preliminära räknas med, som i budgeten (D-pending). Borttagna räknas inte. Beloppen kontrolleras i sumMinor.
+ * Borttagna räknas inte. Beloppen kontrolleras i sumMinor.
  */
 import { sumMinor } from "./money.ts";
 import type { BudgetPeriod } from "./period.ts";
@@ -19,7 +19,7 @@ export interface BufferTransaction {
   /** Svensk kalenderdag som avgör perioden: bokföringsdag, annars köpdag. */
   readonly date: string;
   readonly amountMinor: number;
-  readonly status: "pending" | "booked" | "removed";
+  readonly status: "booked" | "removed";
   readonly savingKind: SavingKind | null;
 }
 

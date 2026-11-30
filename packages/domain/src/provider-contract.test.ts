@@ -37,12 +37,12 @@ describe("kontraktssviten för BankDataProvider (KK-14-B, V-c-provider)", () => 
   it("en leverantör som följer porten klarar sviten och ger en sammanfattning utan bankdata", async () => {
     const { provider, queries } = fakeProvider({
       pages: [
-        { transactions: [tx({ description: "x".repeat(140) }), tx({ providerTxId: null, status: "pending", bookingDate: null, transactionDate: "2026-09-01" })], continuationKey: "k2" },
+        { transactions: [tx({ description: "x".repeat(140) }), tx({ providerTxId: null, transactionDate: "2026-09-01" })], continuationKey: "k2" },
         { transactions: [tx({ providerTxId: "t2", amountMinor: 120000 })], continuationKey: null },
       ],
     });
     expect(await runProviderContract(provider, "s1")).toEqual({
-      accounts: [{ type: "checking", balanceType: "CLBD", pages: 2, booked: 2, pending: 1, oldest: "2026-09-01" }],
+      accounts: [{ type: "checking", balanceType: "CLBD", pages: 2, booked: 3, oldest: "2026-09-01" }],
       failures: [],
     });
     expect(queries).toEqual([
@@ -54,7 +54,7 @@ describe("kontraktssviten för BankDataProvider (KK-14-B, V-c-provider)", () => 
   it("ett konto utan saldo och utan transaktioner är tillåtet", async () => {
     const { provider } = fakeProvider({ balance: null, pages: [{ transactions: [], continuationKey: null }] });
     expect(await runProviderContract(provider, "s1")).toEqual({
-      accounts: [{ type: "checking", balanceType: null, pages: 1, booked: 0, pending: 0, oldest: null }],
+      accounts: [{ type: "checking", balanceType: null, pages: 1, booked: 0, oldest: null }],
       failures: [],
     });
   });

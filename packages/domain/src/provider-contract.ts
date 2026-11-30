@@ -14,7 +14,6 @@ export interface ContractAccountReport {
   readonly balanceType: string | null;
   readonly pages: number;
   readonly booked: number;
-  readonly pending: number;
   /** Äldsta transaktionsdatum, eller null om kontot saknar transaktioner. */
   readonly oldest: string | null;
 }
@@ -72,19 +71,17 @@ export async function runProviderContract(provider: BankDataProvider, sessionId:
     for (const t of all) {
       expect(Number.isSafeInteger(t.amountMinor) && t.amountMinor !== 0, "beloppet är heltal öre och inte noll");
       expect(ISO_DATE.test(t.transactionDate), "transaktionsdatum är YYYY-MM-DD");
-      expect(t.status === "pending" || t.bookingDate !== null, "en bokförd transaktion har bokföringsdatum");
+      expect(t.bookingDate !== null, "en bokförd transaktion har bokföringsdatum");
       expect(t.description.length <= DESCRIPTION_MAX, "beskrivningen är högst 140 tecken");
     }
     const ids = all.map((t) => t.providerTxId).filter((id) => id !== null);
     expect(new Set(ids).size === ids.length, "bankens id är unika inom kontot");
 
-    const booked = all.filter((t) => t.status === "booked").length;
     reports.push({
       type: account.type,
       balanceType: balance?.type ?? null,
       pages,
-      booked,
-      pending: all.length - booked,
+      booked: all.length,
       oldest: all.map((t) => t.transactionDate).sort()[0] ?? null,
     });
   }

@@ -32,7 +32,7 @@ export function budgetRepository(d1: D1Database) {
           date: budgetDate,
           amountMinor: transactions.amountMinor,
           categoryId: transactions.categoryId,
-          status: transactions.status,
+          status: sql<"booked" | "removed">`${transactions.status}`,
           internal: transactions.isInternalTransfer,
           savingKind: transactions.savingKind,
         })
