@@ -228,7 +228,7 @@ const arbTx = fc.record({
   amountMinor: fc.constantFrom(-500000, 500000, -4500, 4500),
   counterpartyNorm: fc.constantFrom("", "skandia visa", "ica"),
   description: fc.constantFrom("", "ICA KVITTO"),
-  status: fc.constantFrom<TransferInput["status"]>("pending", "booked", "removed"),
+  status: fc.constantFrom<TransferInput["status"]>("booked", "removed"),
   manualTransfer: fc.constantFrom<boolean | null>(null, null, null, true, false),
 });
 const arbBatch = fc.array(arbTx, { maxLength: 14 }).map((list) => list.map((t, i) => ({ ...t, id: `t${String(i)}` })));

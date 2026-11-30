@@ -25,11 +25,10 @@ const CATEGORIES: Categories = {
   ]),
 };
 
-const group = (categoryId: string, budgetMinor: number | null, actualMinor: number, pendingMinor = 0): Group => ({
+const group = (categoryId: string, budgetMinor: number | null, actualMinor: number): Group => ({
   categoryId,
   budgetMinor,
   actualMinor,
-  pendingMinor,
   remainingMinor: budgetMinor === null ? null : budgetMinor - actualMinor,
   percent: budgetMinor === null || budgetMinor === 0 ? null : Math.round((actualMinor * 100) / budgetMinor),
   over: budgetMinor !== null && actualMinor > budgetMinor,
@@ -42,7 +41,6 @@ function budget(groups: Group[], extra: Partial<Budget> = {}): Budget {
     lines: [],
     groups,
     uncategorizedMinor: 0,
-    uncategorizedPendingMinor: 0,
     totalBudgetMinor: groups.reduce((s, g) => s + (g.budgetMinor ?? 0), 0),
     totalActualMinor: groups.reduce((s, g) => s + g.actualMinor, 0),
     excludedInternalMinor: 0,
@@ -52,7 +50,7 @@ function budget(groups: Group[], extra: Partial<Budget> = {}): Budget {
 
 const sek = (minor: number) => formatSek(minor).replace(/\s/gu, " ");
 const flat = (el: Element | null) => (el?.textContent ?? "").replace(/\s/gu, " ");
-const WITH_PLAN = budget([group("boende", 900000, 900000), group("mat", 600000, 700000, 41250), group("fritid", 100000, 30000)]);
+const WITH_PLAN = budget([group("boende", 900000, 900000), group("mat", 600000, 700000), group("fritid", 100000, 30000)]);
 
 describe("diagrammet i Budget (KK-66)", () => {
   it("börjar med planen: ringen fördelar budgeten och mitten visar summan (KK-66-A)", () => {
@@ -76,7 +74,7 @@ describe("diagrammet i Budget (KK-66)", () => {
     expect(document.querySelector(".ui-donut-center .ui-over")?.textContent).toContain("över med");
   });
 
-  it("varje kategori har en länk till sina transaktioner, med stapel, preliminär del och över-text (KK-66-B, C, D)", () => {
+  it("varje kategori har en länk till sina transaktioner, med stapel och över-text (KK-66-B, D)", () => {
     render(<BudgetChart budget={WITH_PLAN} categories={CATEGORIES} />);
     const rows = within(screen.getByRole("list", { name: "Budget per kategori" })).getAllByRole("listitem");
     expect(rows.map((r) => within(r).getByRole("link").getAttribute("href"))).toEqual([
@@ -85,14 +83,12 @@ describe("diagrammet i Budget (KK-66)", () => {
       "/transaktioner?period=2026-11&kategori=fritid",
     ]);
     const mat = rows[1] as HTMLElement;
-    expect(flat(mat)).toContain(`Utfall ${sek(700000)} (varav preliminärt ${sek(41250)}) · över med ${sek(100000)} · 117 %`);
+    expect(flat(mat)).toContain(`Utfall ${sek(700000)} · över med ${sek(100000)} · 117 %`);
     expect(mat.querySelector(".ui-meter")?.className).toContain("ui-meter-over");
-    expect(mat.querySelector(".ui-meter-pending")).toBeTruthy();
     expect(flat(mat.querySelector(".ui-over"))).toBe(`över med ${sek(100000)}`);
-    // Utan över eller preliminärt: ingen över-text och ingen randig del.
+    // Utan över: ingen över-text.
     const fritid = rows[2] as HTMLElement;
     expect(flat(fritid)).toContain(`Utfall ${sek(30000)} · kvar ${sek(70000)} · 30 %`);
-    expect(fritid.querySelector(".ui-meter-pending")).toBeNull();
     expect(fritid.querySelector(".ui-meter")?.className).toBe("ui-meter");
     // Värdet till höger följer valet.
     expect(flat(fritid.querySelector(".ui-budget-head"))).toContain(sek(100000));

@@ -27,7 +27,7 @@ beforeAll(async () => {
   await accounts.upsertFromBank({ connectionId: "c1", providerUid: "u2", iban: null, name: "Sparkonto", type: "savings", balanceMinor: 0 }, () => "acc_spar");
   // Påhittade transaktioner (KK-13).
   const rows: [string, string, string, string | null, number, string, string, string, string | null, string][] = [
-    ["kop", "acc_budget", "pending", null, -41250, "K*ICA NARA SOFO 4711 STHLM", "ICA NARA SOFO", "Kortköp 2026-11-01", "mat-livsmedel", "template"],
+    ["kop", "acc_budget", "booked", "2026-11-01", -41250, "K*ICA NARA SOFO 4711 STHLM", "ICA NARA SOFO", "Kortköp 2026-11-01", "mat-livsmedel", "template"],
     ["ut", "acc_budget", "booked", "2026-11-03", -500000, "SPARKONTO", "SPARKONTO", "Överföring", null, "none"],
     ["in", "acc_spar", "booked", "2026-11-03", 500000, "PRIVATKONTO", "PRIVATKONTO", "Överföring", null, "none"],
     ["delad", "acc_budget", "booked", "2026-10-31", -124000, "CLAS OHLSON", "CLAS OHLSON", "", null, "none"],
@@ -70,9 +70,8 @@ describe("GET /api/transactions/{id} (#32, KK-9, KK-18, KK-19, KK-20-C, KK-30)",
     expect(await res.json()).toEqual({
       id: "kop",
       account: { id: "acc_budget", name: "Privatkonto ••7466", type: "checking" },
-      status: "pending",
       transaction_date: "2026-11-01",
-      booking_date: null,
+      booking_date: "2026-11-01",
       amount_minor: -41250,
       counterparty: "K*ICA NARA SOFO 4711 STHLM",
       counterparty_norm: "ICA NARA SOFO",

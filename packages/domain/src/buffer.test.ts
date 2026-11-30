@@ -18,7 +18,7 @@ describe("bufferten per period (KK-55-A, V-u-roles)", () => {
         tx({ amountMinor: -200000, savingKind: "saving" }),
         tx({ amountMinor: 50000, savingKind: "saving_deposit" }),
         tx({ amountMinor: 150000, savingKind: "saving_withdrawal" }),
-        tx({ amountMinor: 30000, savingKind: "saving_withdrawal", status: "pending" }),
+        tx({ amountMinor: 30000, savingKind: "saving_withdrawal" }),
         tx({ amountMinor: -34900 }),
       ],
       NOVEMBER,

@@ -20,8 +20,6 @@ export interface IncomeItem {
   readonly description: string;
   readonly incomeType: IncomeType | null;
   readonly incomeSource: string;
-  /** Preliminär (väntar på bokföring) eller bokförd. */
-  readonly status: "pending" | "booked";
   /** Köpdagen, för att koppla en överföring till ett uteslutet konto (KK-53). */
   readonly transactionDate: string;
   /** Namnet på det kända kontot som inbetalningen är kopplad till (KK-54), annars null. */
@@ -145,7 +143,6 @@ export function incomeRepository(d1: D1Database) {
           description: transactions.description,
           incomeType: sql<IncomeType | null>`${transactions.incomeType}`,
           incomeSource: transactions.incomeSource,
-          status: sql<"pending" | "booked">`${transactions.status}`,
           transactionDate: transactions.transactionDate,
           knownAccountName: knownAccounts.name,
         })

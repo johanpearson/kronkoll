@@ -61,7 +61,6 @@ function api() {
       if (url.pathname.startsWith("/api/budgets/")) return json(BUDGET);
       if (url.pathname === "/api/guidelines") return json(GUIDELINES);
       if (url.pathname === "/api/accounts") return json({ items: [] });
-      if (url.pathname === "/api/transactions/pending") return json({ items: [], total_minor: 0, count: 0 });
       lists.push(url.search);
       return json({ period: BUDGET.period, items: [ICA], next_cursor: null });
     }),
@@ -102,7 +101,7 @@ describe("transaktionerna bakom en budgetrad (#33, KK-20)", () => {
     expect(within(screen.getByRole("main")).getByText("ICA NARA SOFO, STOCKHOLM")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Visa alla" }));
     await settle();
-    expect(lists.at(-1)).toBe("?status=booked&period=2026-11");
+    expect(lists.at(-1)).toBe("?period=2026-11");
     expect(screen.queryByRole("note")).toBeNull();
     expect(window.location.search).toBe("");
   });

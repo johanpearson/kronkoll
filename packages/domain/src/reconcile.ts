@@ -1,16 +1,12 @@
 /**
- * Dedup och preliminär → bokförd (KK-9, KK-10-B, beslut D-dedup).
+ * Dedup av bokförda transaktioner (KK-9, beslut D-dedup). Preliminära (PDNG) hämtas inte, så allt här är bokfört.
  *
  * 1. Bankens id först: samma konto och samma provider-id.
  * 2. Annars fingeravtryck: samma konto, belopp och normaliserade motpart, och datum inom ±3 dagar.
  *    Saknas motpart (Skandia) jämförs det normaliserade meddelandet i stället, som för regler (ruleKey).
- *    När en preliminär blir bokförd får beloppet skilja högst 20 % (samma riktning); finns flera
- *    kandidater väljs den med minst beloppsskillnad. Varje befintlig rad kan bara matchas en gång, så två identiska köp samma dag blir två rader
- *    (löpnummer i praktiken). Två transaktioner med olika bank-id matchas aldrig, utom när en
- *    preliminär blir bokförd, eftersom banker ofta byter id just då.
- * 3. En matchad rad behåller sitt id, så kategori och uppdelning följer med. En bokförd blir
- *    aldrig preliminär igen.
- * 4. En preliminär som saknats i bankens svar i mer än 10 dagar markeras som borttagen.
+ *    Varje befintlig rad kan bara matchas en gång, så två identiska köp samma dag blir två rader
+ *    (löpnummer i praktiken). Två transaktioner med olika bank-id matchas aldrig.
+ * 3. En matchad rad behåller sitt id, så kategori och uppdelning följer med.
  *
  * Funktionen är ren och deterministisk: samma indata i valfri ordning ger samma resultat.
  */
@@ -18,13 +14,14 @@ import { daysBetween, parseDate } from "./calendar.ts";
 import { assertMinor } from "./money.ts";
 import { normalizeCounterparty } from "./normalize.ts";
 
+/** "pending" och "removed" skrivs inte längre (preliminära hämtas inte), men kolumnen och typen finns kvar i databasen. */
 export type TransactionStatus = "pending" | "booked" | "removed";
 
-/** En transaktion som adaptern har mappat från bankens eller CSV-filens format. */
+/** En transaktion som adaptern har mappat från bankens format. */
 export interface ImportedTransaction {
   readonly accountId: string;
   readonly providerTxId: string | null;
-  readonly status: "pending" | "booked";
+  readonly status: "booked";
   /** Köpdatum som svensk kalenderdag. Används för matchning. */
   readonly transactionDate: string;
   readonly bookingDate: string | null;
@@ -46,8 +43,6 @@ export interface StoredTransaction extends Omit<ImportedTransaction, "status"> {
 export interface ReconcileInput {
   readonly existing: readonly StoredTransaction[];
   readonly incoming: readonly ImportedTransaction[];
-  /** Konton som hämtades i den här synken. Bara de kan få borttagna preliminära. */
-  readonly accountIds: readonly string[];
   /** Dagens datum i svensk tid. */
   readonly today: string;
   readonly newId: () => string;
@@ -61,9 +56,6 @@ export interface ReconcileResult {
 }
 
 export const MATCH_WINDOW_DAYS = 3;
-export const PENDING_GRACE_DAYS = 10;
-/** Största tillåtna beloppsskillnad i procent när en preliminär blir bokförd. */
-export const AMOUNT_TOLERANCE_PERCENT = 20;
 
 function validate(tx: ImportedTransaction): void {
   assertMinor(tx.amountMinor);
@@ -78,7 +70,6 @@ function canonicalKey(tx: ImportedTransaction): string {
     tx.transactionDate,
     String(tx.amountMinor).padStart(20, "0"),
     tx.counterpartyNorm,
-    tx.status === "booked" ? "0" : "1",
     tx.providerTxId ?? "",
     tx.bookingDate ?? "",
   ].join("\u0000");
@@ -88,35 +79,16 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Får två transaktioner med olika bank-id ändå vara samma? Bara när en preliminär bokförs. */
+/** Får två transaktioner vara samma? Bara om bank-id:na är lika eller något av dem saknas. */
 function idsCompatible(existing: StoredTransaction, incoming: ImportedTransaction): boolean {
-  if (existing.providerTxId === null || incoming.providerTxId === null) return true;
-  if (existing.providerTxId === incoming.providerTxId) return true;
-  return existing.status !== "booked" && incoming.status === "booked";
+  return existing.providerTxId === null || incoming.providerTxId === null || existing.providerTxId === incoming.providerTxId;
 }
 
-/**
- * Kan beloppen höra ihop? Normalt krävs exakt samma belopp. När en preliminär blir bokförd får
- * beloppet skilja högst 20 % (dricks, förhandsreservation, valutakurs), förutsatt samma riktning.
- * Procenten räknas av den preliminära summan, i heltalsaritmetik.
- */
-function amountsCompatible(existing: StoredTransaction, incoming: ImportedTransaction): boolean {
-  if (existing.amountMinor === incoming.amountMinor) return true;
-  if (!(existing.status === "pending" && incoming.status === "booked")) return false;
-  if (Math.sign(existing.amountMinor) !== Math.sign(incoming.amountMinor)) return false;
-  return Math.abs(existing.amountMinor - incoming.amountMinor) * 100 <= Math.abs(existing.amountMinor) * AMOUNT_TOLERANCE_PERCENT;
-}
-
-/**
- * Fingeravtryck: samma konto och motpart, kompatibelt belopp och ±3 dagar. En preliminär från
- * banken matchas aldrig mot en redan bokförd här, eftersom det i praktiken är ett nytt köp. Bara
- * samma bank-id får knyta ihop dem.
- */
+/** Fingeravtryck: samma konto, belopp och motpart, ±3 dagar och förenliga bank-id. */
 function sameFingerprint(existing: StoredTransaction, incoming: ImportedTransaction, keys: ReadonlyMap<ImportedTransaction | StoredTransaction, string>): boolean {
   return (
-    !(existing.status === "booked" && incoming.status === "pending") &&
     existing.accountId === incoming.accountId &&
-    amountsCompatible(existing, incoming) &&
+    existing.amountMinor === incoming.amountMinor &&
     keys.get(existing) === keys.get(incoming) &&
     Math.abs(daysBetween(existing.transactionDate, incoming.transactionDate)) <= MATCH_WINDOW_DAYS &&
     idsCompatible(existing, incoming)
@@ -124,15 +96,12 @@ function sameFingerprint(existing: StoredTransaction, incoming: ImportedTransact
 }
 
 /**
- * Bästa kandidaten: minst beloppsskillnad, sedan närmast i datum, samma status, samma id och samma
- * bokföringsdag, sedan stabil ordning. En rad som redan är identisk med den inkommande väljs alltså
- * alltid, så att en ny import av samma data inte flyttar om matchningarna.
+ * Bästa kandidaten: närmast i datum, samma id och samma bokföringsdag, sedan stabil ordning. En rad som redan är
+ * identisk med den inkommande väljs alltså alltid, så att en ny import av samma data inte flyttar om matchningarna.
  */
 function bestCandidate(candidates: StoredTransaction[], incoming: ImportedTransaction): StoredTransaction | undefined {
   const score = (tx: StoredTransaction): number[] => [
-    Math.abs(tx.amountMinor - incoming.amountMinor),
     Math.abs(daysBetween(tx.transactionDate, incoming.transactionDate)),
-    tx.status === incoming.status ? 0 : 1,
     tx.providerTxId === incoming.providerTxId ? 0 : 1,
     tx.bookingDate === incoming.bookingDate ? 0 : 1,
   ];
@@ -147,9 +116,6 @@ function bestCandidate(candidates: StoredTransaction[], incoming: ImportedTransa
 }
 
 function merge(existing: StoredTransaction, incoming: ImportedTransaction, today: string): StoredTransaction {
-  if (existing.status === "booked" && incoming.status === "pending") {
-    return { ...existing, lastSeenOn: today };
-  }
   return {
     id: existing.id,
     accountId: existing.accountId,
@@ -212,28 +178,6 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   for (const [before, tx] of matches) {
     const after = merge(before, tx, today);
     if (changed(before, after)) updated.push(after);
-  }
-
-  // 3. Försvunna preliminära i de konton som hämtades. En preliminär som sparades med fel tecken (en dragning som
-  // inkomst, före rättningen i adaptern) har fått sin rätta motsvarighet i den här hämtningen. Den tas bort direkt
-  // i stället för att leva kvar som inkomst i tio dagar.
-  const fetched = new Set(input.accountIds);
-  const keyOf = (tx: ImportedTransaction | StoredTransaction): string =>
-    keys.get(tx) ?? (tx.counterpartyNorm !== "" ? tx.counterpartyNorm : normalizeCounterparty(tx.description));
-  const hasSignFlippedTwin = (tx: StoredTransaction): boolean =>
-    tx.amountMinor !== 0 &&
-    incoming.some(
-      (other) =>
-        other.status === "pending" &&
-        other.accountId === tx.accountId &&
-        other.amountMinor === -tx.amountMinor &&
-        Math.abs(daysBetween(tx.transactionDate, other.transactionDate)) <= MATCH_WINDOW_DAYS &&
-        keyOf(other) === keyOf(tx),
-    );
-  for (const tx of unmatched) {
-    if (tx.status === "pending" && fetched.has(tx.accountId) && (daysBetween(tx.lastSeenOn, today) > PENDING_GRACE_DAYS || hasSignFlippedTwin(tx))) {
-      updated.push({ ...tx, status: "removed" });
-    }
   }
 
   return { inserted, updated };

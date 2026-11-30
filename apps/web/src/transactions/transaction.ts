@@ -3,7 +3,6 @@ import { field } from "../api.ts";
 
 export interface Transaction {
   readonly id: string;
-  readonly status: string;
   readonly transactionDate: string;
   readonly amountMinor: number;
   readonly counterparty: string;
@@ -33,7 +32,6 @@ export function toTransaction(raw: unknown): Transaction | null {
   const manual = field(raw, "manual_transfer");
   return {
     id,
-    status: text(field(raw, "status")),
     transactionDate: date,
     amountMinor: amount,
     counterparty: text(field(raw, "counterparty")),

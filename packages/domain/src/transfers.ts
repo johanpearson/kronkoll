@@ -51,7 +51,7 @@ export interface TransferInput {
   readonly transactionDate: string;
   readonly amountMinor: number;
   readonly counterpartyNorm: string;
-  readonly status: "pending" | "booked" | "removed";
+  readonly status: "booked" | "removed";
   /** Användarens egen markering: true = överföring, false = inte överföring, null = automatiskt. */
   readonly manualTransfer: boolean | null;
   /** Bankens meddelande, för regler som Räkna inte när banken inte skickar motpart (KK-39-C). */

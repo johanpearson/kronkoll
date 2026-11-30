@@ -1,7 +1,7 @@
 // Budgeten som diagram (KK-66): en ring per huvudkategori i kategorifärgerna överst, där en kontroll byter mellan hur planen
-// fördelar pengarna och hur utfallet gjorde det, och under den en stapel per kategori som fylls till utfallet mot planen. Den
-// preliminära delen av utfallet syns i stapeln och i siffrorna (KK-56-D). Över planen visas med färg och text. Ett tryck på en
-// kategori öppnar dess transaktioner med underkategorier. Utan budget visas utfallet och Plan är avstängd (KK-66-E).
+// fördelar pengarna och hur utfallet gjorde det, och under den en stapel per kategori som fylls till utfallet mot planen. Över
+// planen visas med färg och text. Ett tryck på en kategori öppnar dess transaktioner med underkategorier. Utan budget visas
+// utfallet och Plan är avstängd (KK-66-E).
 import { formatSek } from "@kronkoll/domain";
 import { useState } from "react";
 import type { Budget, Group } from "../budget/budget-data.ts";
@@ -22,9 +22,6 @@ function Row({ group, periodKey, categories, mode }: { group: Group; periodKey: 
   const name = categories.names.get(group.categoryId) ?? "Kategori";
   const planned = group.budgetMinor ?? 0;
   const left = group.remainingMinor;
-  const booked = group.actualMinor - group.pendingMinor;
-  const parts = [`Utfall ${formatSek(group.actualMinor)}`];
-  if (group.pendingMinor > 0) parts.push(`varav preliminärt ${formatSek(group.pendingMinor)}`);
   let status: string | null = null;
   if (planned > 0 && left !== null) status = group.over ? `över med ${formatSek(-left)}` : `kvar ${formatSek(left)}`;
   else if (group.actualMinor > 0) status = "ingen budget";
@@ -40,13 +37,11 @@ function Row({ group, periodKey, categories, mode }: { group: Group; periodKey: 
         </span>
         {planned > 0 && (
           <span className={group.over ? "ui-meter ui-meter-over" : "ui-meter"} aria-hidden="true">
-            <span className="ui-meter-fill" style={{ width: `${String(share(booked, planned))}%` }} />
-            {group.pendingMinor > 0 && <span className="ui-meter-fill ui-meter-pending" style={{ width: `${String(share(group.actualMinor, planned) - share(booked, planned))}%` }} />}
+            <span className="ui-meter-fill" style={{ width: `${String(share(group.actualMinor, planned))}%` }} />
           </span>
         )}
         <span className="ui-row-detail">
-          {parts.join(" (")}
-          {parts.length > 1 ? ")" : ""}
+          Utfall {formatSek(group.actualMinor)}
           {status !== null && " · "}
           {status !== null && <span className={group.over ? "ui-over" : undefined}>{status}</span>}
           {group.percent !== null && ` · ${String(group.percent)} %`}

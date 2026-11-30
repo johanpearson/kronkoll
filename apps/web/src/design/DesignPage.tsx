@@ -181,7 +181,7 @@ export default function DesignPage() {
         <Chip>Neutral</Chip>
         <Chip tone="primary">Buffert</Chip>
         <Chip tone="success">Inkomst</Chip>
-        <Chip tone="warning">Preliminär</Chip>
+        <Chip tone="warning">Varning</Chip>
         <Chip tone="danger">Över budget</Chip>
       </section>
 

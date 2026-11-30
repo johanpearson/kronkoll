@@ -46,7 +46,7 @@ describe("periodens in, ut och netto (KK-17-A)", () => {
       tx({ amountMinor: 3000000, categoryId: "inkomst-lon" }),
       tx({ amountMinor: 450000, categoryId: "inkomst-foraldrapenning" }),
       tx({ amountMinor: -60000 }),
-      tx({ amountMinor: -12500, status: "pending", categoryId: "transport-taxi" }),
+      tx({ amountMinor: -12500, categoryId: "transport-taxi" }),
     ]);
     expect(result).toEqual({ period: "2026-11", incomeMinor: 3450000, expenseMinor: 72500, netMinor: 3377500 });
   });
@@ -89,7 +89,7 @@ describe("periodens in, ut och netto (KK-17-A)", () => {
   it("utgiften är densamma som budgetens totala utfall", () => {
     const amount = fc.integer({ min: -1_000_000, max: 1_000_000 });
     const category = fc.constantFrom<string | null>(null, "mat-livsmedel", "inkomst-lon", "sparande-overforingar-sparande", "transport-taxi");
-    const transaction = fc.record({ amountMinor: amount, categoryId: category, internal: fc.boolean(), status: fc.constantFrom("pending" as const, "booked" as const, "removed" as const) });
+    const transaction = fc.record({ amountMinor: amount, categoryId: category, internal: fc.boolean(), status: fc.constantFrom("booked" as const, "removed" as const) });
     fc.assert(
       fc.property(fc.array(transaction, { maxLength: 20 }), (overrides) => {
         const transactions = overrides.map((o) => tx(o));

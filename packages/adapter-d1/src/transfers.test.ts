@@ -111,7 +111,6 @@ describe("interna överföringar i D1 (KK-20-C)", () => {
       accountId: "acc_budget",
       accountName: "Budget",
       accountType: "checking",
-      status: "booked",
       transactionDate: "2026-11-02",
       bookingDate: null,
       amountMinor: -500000,
@@ -143,10 +142,9 @@ describe("interna överföringar i D1 (KK-20-C)", () => {
     await db.prepare(`UPDATE accounts SET nickname = NULL WHERE id = 'acc_spar'`).run();
   });
 
-  it("detaljen för en preliminär utan motpost, och null för en borttagen eller okänd", async () => {
+  it("detaljen för en transaktion utan motpost, och null för en borttagen eller okänd", async () => {
     const repo = transactionRepository(db);
-    await db.prepare(`UPDATE transactions SET status = 'pending' WHERE id = 'kop'`).run();
-    expect(await repo.detail("kop")).toMatchObject({ status: "pending", transferPair: null });
+    expect(await repo.detail("kop")).toMatchObject({ transferPair: null });
     expect(await repo.detail("borta")).toBeNull();
     expect(await repo.detail("saknas")).toBeNull();
   });

@@ -12,8 +12,8 @@ test("översikten visar periodens saldo, saldo per konto, in, ut och kvar att sp
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { name: "Översikt" })).toBeVisible();
   await expect(main).toContainText("November");
-  // Bokfört först (KK-60-A): Vardag räknas som Inkomst/Utgift och Sparkonto som Buffert.
-  await expect(main.getByRole("radio", { name: "Bokfört" })).toBeChecked();
+  // Vardag räknas som Inkomst/Utgift och Sparkonto som Buffert (KK-60-A), utan val av saldo.
+  await expect(main.getByRole("radio", { name: "Bokfört" })).toHaveCount(0);
   await expect(main).toContainText("Inkomst/Utgift");
   await expect(main).toContainText("Buffert");
   await expect(main).toContainText("Saldo saknas för 1 av 3 konton");
@@ -22,13 +22,6 @@ test("översikten visar periodens saldo, saldo per konto, in, ut och kvar att sp
   const accounts = main.getByRole("list", { name: "Konton" }).getByRole("listitem");
   await expect(accounts).toContainText(["Vardag", "Sparkonto ••7712", "Kort ••1190"]);
   await expect(accounts).toContainText(["18 527,90 kr", "29 784,50 kr", "Saldo saknas"]);
-  // Med preliminära räknas saldot om och skillnaden står i text, och valet finns kvar efter omladdning (KK-60).
-  await main.getByRole("radio", { name: "Med preliminära" }).click();
-  await expect(main).toContainText("18 115,40 kr");
-  await expect(main).toContainText("−412,50 kr preliminärt");
-  await expect(accounts.first()).toContainText("18 115,40 kr");
-  await page.reload();
-  await expect(page.getByRole("main").getByRole("radio", { name: "Med preliminära" })).toBeChecked();
   await expect(main).toContainText("8 582,00 kr");
   await expect(main).toContainText("73 % av periodens budget är använd");
 });
@@ -121,18 +114,6 @@ test("välj flera transaktioner, dölj dem och visa dem igen (V-e2e-hide, KK-49)
   await expect(row("Påhittade Möbler AB")).toHaveCount(1);
 });
 
-test("preliminära ligger i en egen grupp överst med summa, och bokförda under (V-e2e-pending, KK-56-A)", async ({ page }) => {
-  await useFakeApi(page);
-  await page.goto("/transaktioner");
-  const group = page.getByRole("region", { name: "Preliminärt" });
-  await expect(group.getByRole("heading")).toContainText("1 · −59,00 kr");
-  await expect(group).toContainText("Kaffebaren Exempel");
-  await expect(group).toContainText("Preliminär");
-  // Den preliminära står inte också bland de bokförda.
-  await expect(page.getByRole("main").getByText("Kaffebaren Exempel")).toHaveCount(1);
-  await expect(page.getByRole("main").getByText("Påhittade Möbler AB")).toBeVisible();
-});
-
 test("lägg till en regel som innehåller en text, oavsett versaler (V-e2e-rule-contains, KK-47)", async ({ page }) => {
   await useFakeApi(page);
   await page.goto("/installningar/regler");
@@ -219,9 +200,8 @@ test("diagrammet i Budget visar utfallet utan budget och byter mellan plan och u
   await expect(main.getByRole("radio", { name: "Plan" })).toBeDisabled();
   await expect(main.getByText("Ingen budget för perioden")).toBeVisible();
   await expect(main.getByRole("img", { name: "Utfallet per huvudkategori" })).toBeVisible();
-  // Den preliminära delen av Mat står i siffrorna (KK-66-C).
   const rows = main.getByRole("list", { name: "Budget per kategori" }).getByRole("listitem");
-  await expect(rows.filter({ hasText: "Mat" })).toContainText("varav preliminärt 412,50 kr");
+  await expect(rows.filter({ hasText: "Mat" })).not.toContainText("preliminärt");
 
   await main.getByRole("button", { name: "Spara som budget för perioden" }).click();
   await expect(page.locator(".ui-toasts").getByRole("status")).toHaveText("Budgeten för perioden är sparad.");

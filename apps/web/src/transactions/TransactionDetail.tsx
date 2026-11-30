@@ -6,7 +6,6 @@ import { formatDateShort, formatSek } from "@kronkoll/domain";
 import { useCallback, useEffect, useState } from "react";
 import { field, getJson, putJson } from "../api.ts";
 import { Button } from "../ui/Button.tsx";
-import { Chip } from "../ui/Chip.tsx";
 import { List, ListRow } from "../ui/ListRow.tsx";
 import { Card, Skeleton } from "../ui/Surface.tsx";
 import { signedAmount } from "./transaction.ts";
@@ -21,7 +20,6 @@ import { fetchCategories, NO_CATEGORIES, type Categories } from "./categories.ts
 interface Detail {
   readonly id: string;
   readonly accountName: string;
-  readonly status: string;
   readonly transactionDate: string;
   readonly bookingDate: string | null;
   readonly amountMinor: number;
@@ -60,7 +58,6 @@ function toDetail(body: unknown): Detail | null {
   return {
     id,
     accountName: text(field(field(body, "account"), "name")),
-    status: text(field(body, "status")),
     transactionDate: date,
     bookingDate: typeof booking === "string" ? booking : null,
     amountMinor: amount,
@@ -150,12 +147,11 @@ export function TransactionDetail({ id }: { id: string }) {
         <header className="tx-detail-head">
           <h1 className="ui-title">{d.counterparty || d.description || "Okänd motpart"}</h1>
           <p className={d.amountMinor > 0 ? "ui-display ui-amount ui-amount-positive" : "ui-display ui-amount"}>{signedAmount(d.amountMinor, formatSek)}</p>
-          {d.status === "pending" && <Chip tone="warning">Preliminär</Chip>}
         </header>
         <Card>
           <List label="Om transaktionen">
             <ListRow label="Datum" value={formatDateShort(d.transactionDate)} />
-            <ListRow label="Status" value={d.status === "pending" ? "Preliminär – väntar på bokföring" : `Bokförd ${formatDateShort(d.bookingDate ?? d.transactionDate)}`} />
+            <ListRow label="Bokförd" value={formatDateShort(d.bookingDate ?? d.transactionDate)} />
             <ListRow label="Konto" value={d.accountName} />
             <ListRow label="Kategori" value={category} />
             <ListRow label="Räknas" value={counting(d)} />

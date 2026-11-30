@@ -15,7 +15,7 @@ export interface ChargeRow {
   readonly counterparty: string;
   readonly counterpartyNorm: string;
   readonly description: string;
-  readonly status: "pending" | "booked" | "removed";
+  readonly status: "booked" | "removed";
   readonly internal: boolean;
   /** Kategorin, för att veta vilken kategori en återkommande dragning hör till (KK-42). */
   readonly categoryId: string | null;
@@ -36,7 +36,7 @@ export function insightsRepository(d1: D1Database) {
           counterparty: transactions.counterparty,
           counterpartyNorm: transactions.counterpartyNorm,
           description: transactions.description,
-          status: transactions.status,
+          status: sql<"booked" | "removed">`${transactions.status}`,
           internal: transactions.isInternalTransfer,
           categoryId: transactions.categoryId,
         })

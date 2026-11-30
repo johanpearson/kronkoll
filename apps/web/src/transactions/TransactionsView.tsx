@@ -1,10 +1,9 @@
-// Transaktionslistan (#32, KK-4, KK-9, KK-30, #253): en budgetperiod i taget, grupperad per dag, nyast först, med gruppen
-// Preliminärt överst och dess summa (KK-56-A). Bankens text renderas alltid som text, aldrig som HTML. Kategorin visas med namn,
+// Transaktionslistan (#32, KK-4, KK-9, KK-30, #253): en budgetperiod i taget, grupperad per dag, nyast först. Bankens text renderas alltid som text, aldrig som HTML. Kategorin visas med namn,
 // t.ex. "Mat › Livsmedel", och byts i ett ark med pennan i raden. Från budgeten kan listan öppnas filtrerad på en kategori med
 // underkategorier (?period=…&kategori=…, KK-20). Flera rader går att välja och dölja på en gång; dolda syns inte och räknas inte,
 // men finns under Visa dolda (KK-49). Listan hämtas i delar med Visa fler.
-import { formatDateShort, formatSek } from "@kronkoll/domain";
-import { ChevronDown, Receipt, Search } from "lucide-react";
+import { formatDateShort } from "@kronkoll/domain";
+import { Receipt, Search } from "lucide-react";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import { AccountFilter, accountParams, useAccountChoices } from "../accounts/account-filter.tsx";
 import { field, getJson, postJson } from "../api.ts";
@@ -76,10 +75,8 @@ type ListState =
   | { readonly kind: "error" }
   | { readonly kind: "ready"; readonly period: Period; readonly items: readonly Transaction[]; readonly nextCursor: string | null; readonly loadingMore: boolean };
 
-function url(filters: Filters, cursor: string | null, bookedOnly: boolean): string {
+function url(filters: Filters, cursor: string | null): string {
   const params = new URLSearchParams();
-  // De preliminära har sin egen grupp överst, så listan under visar bara de bokförda (KK-56-A).
-  if (bookedOnly) params.set("status", "booked");
   if (filters.period) params.set("period", filters.period);
   if (filters.q.trim() !== "") params.set("q", filters.q.trim());
   if (filters.uncategorized) params.set("uncategorized", "true");
@@ -90,8 +87,8 @@ function url(filters: Filters, cursor: string | null, bookedOnly: boolean): stri
   return query === "" ? "/api/transactions" : `/api/transactions?${query}`;
 }
 
-async function fetchPage(filters: Filters, cursor: string | null, bookedOnly: boolean) {
-  const { status, body } = await getJson(url(filters, cursor, bookedOnly));
+async function fetchPage(filters: Filters, cursor: string | null) {
+  const { status, body } = await getJson(url(filters, cursor));
   const period = toPeriod(field(body, "period"));
   const rawItems = field(body, "items");
   if (status !== 200 || !period || !Array.isArray(rawItems)) return null;
@@ -106,48 +103,10 @@ function groupByDay(items: readonly Transaction[]): [string, Transaction[]][] {
   return [...days];
 }
 
-/** Gruppen Preliminärt visas bara i den vanliga listan, inte i en sökning, ett filter eller bland de dolda. */
-const showsPending = (f: Filters) => !f.hidden && f.q.trim() === "" && !f.uncategorized && f.categoryId === null;
-
-interface Pending {
-  readonly items: readonly Transaction[];
-  readonly totalMinor: number;
-}
-
-async function fetchPending(filters: Filters): Promise<Pending | null> {
-  const { status, body } = await getJson(`/api/transactions/pending${filters.accountIds.length > 0 ? `?${accountParams(filters.accountIds)}` : ""}`);
-  const raw = field(body, "items");
-  const total = field(body, "total_minor");
-  if (status !== 200 || !Array.isArray(raw) || typeof total !== "number") return null;
-  return { items: raw.map(toTransaction).filter((t): t is Transaction => t !== null), totalMinor: total };
-}
-
-const PENDING_COLLAPSED_KEY = "kronkoll.pending.collapsed";
-
-/** Om gruppen Preliminärt är hopfälld. Sparas på enheten som en bekvämlighet, och allt fungerar utan. */
-function storedCollapsed(): boolean {
-  try {
-    return window.localStorage.getItem(PENDING_COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
 export function TransactionsView() {
-  const [pendingCollapsed, setPendingCollapsed] = useState(storedCollapsed);
-  const togglePending = () => {
-    const next = !pendingCollapsed;
-    setPendingCollapsed(next);
-    try {
-      window.localStorage.setItem(PENDING_COLLAPSED_KEY, next ? "1" : "0");
-    } catch {
-      // Valet gäller ändå tills sidan laddas om.
-    }
-  };
   const [filters, setFilters] = useState<Filters>(filtersFromAddress);
   const [search, setSearch] = useState("");
   const [state, setState] = useState<ListState>({ kind: "loading" });
-  const [pending, setPending] = useState<Pending | null>(null);
   const [categories, setCategories] = useState<Categories>(NO_CATEGORIES);
   const [editing, setEditing] = useState<string | null>(null);
   /** Valda rader när flerval är på (KK-49), annars null. */
@@ -157,7 +116,6 @@ export function TransactionsView() {
   const [hideFailed, setHideFailed] = useState<boolean | null>(null);
   const accounts = useAccountChoices();
   const toast = useToast();
-  const withPending = showsPending(filters);
 
   useEffect(() => {
     let current = true;
@@ -172,28 +130,26 @@ export function TransactionsView() {
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
-    void Promise.all([fetchPage(filters, null, withPending), withPending ? fetchPending(filters) : Promise.resolve(null)]).then(([page, pendingGroup]) => {
+    void fetchPage(filters, null).then((page) => {
       if (!current) return;
-      setPending(pendingGroup);
       setState(page ? { kind: "ready", ...page, loadingMore: false } : { kind: "error" });
     });
     return () => {
       current = false;
     };
-  }, [filters, withPending]);
+  }, [filters]);
 
   const loadMore = useCallback(async () => {
     if (state.kind !== "ready" || state.nextCursor === null) return;
     setState({ ...state, loadingMore: true });
-    const page = await fetchPage(filters, state.nextCursor, withPending);
+    const page = await fetchPage(filters, state.nextCursor);
     setState(page ? { ...state, items: [...state.items, ...page.items], nextCursor: page.nextCursor, loadingMore: false } : { kind: "error" });
-  }, [filters, state, withPending]);
+  }, [filters, state]);
 
   const period = state.kind === "ready" ? state.period : null;
-  const everything = [...(pending?.items ?? []), ...(state.kind === "ready" ? state.items : [])];
+  const everything = state.kind === "ready" ? state.items : [];
   const update = (id: string, change: Partial<Transaction>) => {
     if (state.kind === "ready") setState({ ...state, items: state.items.map((t) => (t.id === id ? { ...t, ...change } : t)) });
-    setPending((p) => (p === null ? p : { ...p, items: p.items.map((t) => (t.id === id ? { ...t, ...change } : t)) }));
   };
   // Hämtar om samma period, så att transaktioner som regeln ändrade visar sin nya kategori.
   const applied = (updated: number) => {
@@ -259,7 +215,7 @@ export function TransactionsView() {
       onEditCategory={() => { setEditing(t.id); }}
     />
   );
-  const empty = state.kind === "ready" && state.items.length === 0 && (pending?.items.length ?? 0) === 0;
+  const empty = state.kind === "ready" && state.items.length === 0;
 
   return (
     <main>
@@ -334,18 +290,6 @@ export function TransactionsView() {
         <EmptyState title={filters.hidden ? "Inga dolda transaktioner i perioden" : "Inga transaktioner i perioden"} icon={Receipt}>
           Byt period eller ta bort filtren för att se fler.
         </EmptyState>
-      )}
-      {state.kind === "ready" && pending !== null && pending.items.length > 0 && (
-        <section className="tx-group" aria-label="Preliminärt">
-          <h2 className="ui-caption tx-day">
-            <button type="button" className="tx-toggle" aria-expanded={!pendingCollapsed} aria-controls="tx-pending-list" onClick={togglePending}>
-              <ChevronDown className="tx-chevron" aria-hidden="true" size={16} strokeWidth={2} />
-              <span>Preliminärt</span>
-              <span className="ui-amount tx-toggle-sum">{`${String(pending.items.length)} · ${formatSek(pending.totalMinor)}`}</span>
-            </button>
-          </h2>
-          {!pendingCollapsed && <ul className="ui-list" id="tx-pending-list">{pending.items.map(row)}</ul>}
-        </section>
       )}
       {state.kind === "ready" && state.items.length > 0 && (
         <ul className="tx-days">

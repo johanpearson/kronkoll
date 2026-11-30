@@ -30,11 +30,9 @@ const accountName = sql<string>`coalesce(${accounts.nickname}, ${accounts.displa
 type Row = typeof transactions.$inferSelect;
 
 export interface TransactionListQuery {
-  /** Första och sista dagen, båda inräknade. Utelämnade betyder alla perioder, t.ex. för alla preliminära. */
+  /** Första och sista dagen, båda inräknade. Utelämnade betyder alla perioder. */
   readonly from?: string | undefined;
   readonly to?: string | undefined;
-  /** Bara bokförda eller bara preliminära (KK-56-A). Utelämnat betyder båda. Borttagna kommer aldrig med. */
-  readonly status?: "booked" | "pending" | undefined;
   readonly limit: number;
   /** En kategori med dess underkategorier, och uppdelningar med en del i dem. */
   readonly categoryId?: string | undefined;
@@ -52,7 +50,6 @@ export interface TransactionListQuery {
 export interface TransactionListItem {
   readonly id: string;
   readonly accountId: string;
-  readonly status: "pending" | "booked";
   readonly transactionDate: string;
   readonly bookingDate: string | null;
   readonly amountMinor: number;
@@ -80,7 +77,6 @@ export interface TransactionDetail {
   /** Maskerat, t.ex. "Privatkonto ••7466". */
   readonly accountName: string;
   readonly accountType: string;
-  readonly status: "pending" | "booked";
   readonly transactionDate: string;
   readonly bookingDate: string | null;
   readonly amountMinor: number;
@@ -179,8 +175,7 @@ export function transactionRepository(d1: D1Database) {
   return {
     /**
      * Raderna som `reconcile` kan behöva matcha mot: de från och med datumgränsen minus
-     * matchningsfönstret, och alla preliminära (de kan ha försvunnit när som helst). Utan
-     * datumgräns, första gången, läses allt för kontona.
+     * matchningsfönstret. Utan datumgräns, första gången, läses allt för kontona.
      */
     async forReconcile(accountIds: readonly string[], dateFrom: string | null): Promise<StoredTransaction[]> {
       if (accountIds.length === 0) return [];
@@ -188,23 +183,13 @@ export function transactionRepository(d1: D1Database) {
       const where =
         dateFrom === null
           ? inAccounts
-          : and(inAccounts, or(eq(transactions.status, "pending"), gte(transactions.transactionDate, addDays(dateFrom, -MATCH_WINDOW_DAYS))));
+          : and(inAccounts, gte(transactions.transactionDate, addDays(dateFrom, -MATCH_WINDOW_DAYS)));
       return (await db.select().from(transactions).where(where).all()).map(toStored);
     },
 
     /** Sparar nya och ändrade rader i en batch. Ett fel rullar tillbaka alltihop. */
     async save(result: ReconcileResult): Promise<void> {
       const statements = [
-        // En preliminär som bokförs släpper kategorin från en regel, så att synken sätter reglerna igen
-        // på bankens bokförda text (KK-56-B). En manuell kategori rörs aldrig. Måste gå före uppdateringen av status.
-        ...result.updated
-          .filter((tx) => tx.status === "booked")
-          .map((tx) =>
-            db
-              .update(transactions)
-              .set({ categoryId: null, categorySource: "none" })
-              .where(and(eq(transactions.id, tx.id), eq(transactions.status, "pending"), inArray(transactions.categorySource, ["learned", "template"]))),
-          ),
         ...result.inserted.map((tx) => db.insert(transactions).values({ id: tx.id, ...toSyncColumns(tx) })),
         ...result.updated.map((tx) => db.update(transactions).set(toSyncColumns(tx)).where(eq(transactions.id, tx.id))),
       ];
@@ -213,7 +198,7 @@ export function transactionRepository(d1: D1Database) {
     },
 
     /**
-     * Transaktioner för listvyn (#32), nyast först. Borttagna preliminära visas inte. Sidorna
+     * Transaktioner för listvyn (#32), nyast först. Sidorna
      * bläddras med en cursor på datum och id, så att nya rader inte flyttar om tidigare sidor.
      */
     async list(query: TransactionListQuery): Promise<{ items: TransactionListItem[]; nextCursor: string | null }> {
@@ -228,7 +213,6 @@ export function transactionRepository(d1: D1Database) {
         query.from === undefined || query.to === undefined
           ? undefined
           : sql`coalesce(${transactions.bookingDate}, ${transactions.transactionDate}) BETWEEN ${query.from} AND ${query.to}`,
-        query.status === undefined ? undefined : eq(transactions.status, query.status),
         query.uncategorized ? isNull(transactions.categoryId) : undefined,
         query.accountIds === undefined ? undefined : inArray(transactions.accountId, [...query.accountIds]),
         query.categoryId === undefined ? undefined : inCategory(query.categoryId),
@@ -247,7 +231,6 @@ export function transactionRepository(d1: D1Database) {
         .select({
           id: transactions.id,
           accountId: transactions.accountId,
-          status: transactions.status,
           transactionDate: transactions.transactionDate,
           bookingDate: transactions.bookingDate,
           amountMinor: transactions.amountMinor,
@@ -271,7 +254,7 @@ export function transactionRepository(d1: D1Database) {
         .all();
       const items = rows
         .slice(0, query.limit)
-        .map((row): TransactionListItem => ({ ...row, status: row.status === "pending" ? "pending" : "booked", split: Boolean(row.split) }));
+        .map((row): TransactionListItem => ({ ...row, split: Boolean(row.split) }));
       const last = items.at(-1);
       return { items, nextCursor: rows.length > query.limit && last ? encodeCursor(last) : null };
     },
@@ -368,7 +351,7 @@ export function transactionRepository(d1: D1Database) {
           amountMinor: transactions.amountMinor,
           counterpartyNorm: transactions.counterpartyNorm,
           description: transactions.description,
-          status: transactions.status,
+          status: sql<"booked" | "removed">`${transactions.status}`,
           internal: transactions.isInternalTransfer,
           pairId: transactions.transferPairId,
           savingKind: transactions.savingKind,
@@ -425,7 +408,6 @@ export function transactionRepository(d1: D1Database) {
           accountId: accounts.id,
           accountName,
           accountType: accounts.type,
-          status: transactions.status,
           transactionDate: transactions.transactionDate,
           bookingDate: transactions.bookingDate,
           amountMinor: transactions.amountMinor,
@@ -468,7 +450,6 @@ export function transactionRepository(d1: D1Database) {
         accountId: row.accountId,
         accountName: row.accountName,
         accountType: row.accountType,
-        status: row.status === "pending" ? "pending" : "booked",
         transactionDate: row.transactionDate,
         bookingDate: row.bookingDate,
         amountMinor: row.amountMinor,

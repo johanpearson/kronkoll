@@ -10,13 +10,13 @@ let dispose: () => Promise<void>;
 let categoryId: string;
 
 /** Påhittade transaktioner (KK-13): id, datum, belopp, motpart, beskrivning, status, kategori. */
-const ROWS: [string, string, number, string, string, "booked" | "pending" | "removed", boolean][] = [
+const ROWS: [string, string, number, string, string, "booked" | "removed", boolean][] = [
   ["t01", "2026-10-31", -10000, "ICA NÄRA SOFO", "Kortköp", "booked", true],
-  ["t02", "2026-11-01", -41250, "ICA Nära Sofo", "Kortköp", "pending", true],
+  ["t02", "2026-11-01", -41250, "ICA Nära Sofo", "Kortköp", "booked", true],
   ["t03", "2026-11-01", -28600, "K*RESTAURANG TAKO", "", "booked", false],
   ["t04", "2026-11-02", 2500000, "ARBETSGIVAREN AB", "Lön november", "booked", false],
   ["t05", "2026-11-03", -5000, "100% RABATT", "50% på allt", "booked", false],
-  ["t06", "2026-11-04", -9900, "BORTTAGEN PRELIMINÄR", "", "removed", false],
+  ["t06", "2026-11-04", -9900, "BORTTAGEN RAD", "", "removed", false],
   ["t07", "2026-11-30", -12000, "SISTA DAGEN", "", "booked", false],
   ["t08", "2026-12-01", -13000, "NÄSTA MÅNAD", "", "booked", false],
 ];
@@ -34,7 +34,7 @@ beforeAll(async () => {
           `INSERT INTO transactions (id, account_id, fingerprint, status, last_seen_at, transaction_date, booking_date, amount_minor, counterparty, counterparty_norm, description, category_id, category_source)
            VALUES (?, 'acc_1', 'fp', ?, ?, ?, ?, ?, ?, upper(?), ?, ?, ?)`,
         )
-        .bind(id, status, date, date, status === "pending" ? null : date, amount, counterparty, counterparty, description, categorized ? categoryId : null, categorized ? "template" : "none"),
+        .bind(id, status, date, date, date, amount, counterparty, counterparty, description, categorized ? categoryId : null, categorized ? "template" : "none"),
     ),
   );
   await db.prepare(`UPDATE transactions SET is_internal_transfer = 1 WHERE id = 't04'`).run();
@@ -48,7 +48,7 @@ const NOVEMBER = { from: "2026-11-01", to: "2026-11-30", limit: 50 } satisfies T
 const ids = async (query: Partial<TransactionListQuery> = {}) => (await transactionRepository(db).list({ ...NOVEMBER, ...query })).items.map((t) => t.id);
 
 describe("lista transaktioner (KK-9, KK-18, #32)", () => {
-  it("ger periodens transaktioner, nyast först, båda ändarna inräknade, utan borttagna preliminära", async () => {
+  it("ger periodens transaktioner, nyast först, båda ändarna inräknade, utan borttagna", async () => {
     expect(await ids()).toEqual(["t07", "t05", "t04", "t03", "t02"]);
   });
 
@@ -57,9 +57,8 @@ describe("lista transaktioner (KK-9, KK-18, #32)", () => {
     expect(items.find((t) => t.id === "t02")).toEqual({
       id: "t02",
       accountId: "acc_1",
-      status: "pending",
       transactionDate: "2026-11-01",
-      bookingDate: null,
+      bookingDate: "2026-11-01",
       amountMinor: -41250,
       counterparty: "ICA Nära Sofo",
       description: "Kortköp",
@@ -118,13 +117,7 @@ describe("lista transaktioner (KK-9, KK-18, #32)", () => {
     expect(seen).toEqual(["t07", "t05", "t04", "t03", "t02"]);
   });
 
-  it("filtrerar på bokförda eller preliminära, och borttagna kommer aldrig med (KK-56-A, KK-56-C)", async () => {
-    expect(await ids({ status: "booked" })).toEqual(["t07", "t05", "t04", "t03"]);
-    expect(await ids({ status: "pending" })).toEqual(["t02"]);
-  });
-
-  it("utan period ger den alla, t.ex. alla preliminära oavsett period", async () => {
-    expect(await ids({ from: undefined, to: undefined, status: "pending" })).toEqual(["t02"]);
+  it("utan period ger den alla perioder, och borttagna kommer aldrig med", async () => {
     expect(await ids({ from: undefined, to: undefined })).toEqual(["t08", "t07", "t05", "t04", "t03", "t02", "t01"]);
   });
 

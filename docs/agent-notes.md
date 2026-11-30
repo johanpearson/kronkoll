@@ -135,9 +135,7 @@ pnpm --filter @kronkoll/<paket> test:coverage
 
 ## Transaktioner i ny design (#253)
 
-- Listan hämtar `GET /api/transactions/pending` för gruppen Preliminärt (följer kontofiltret) och `?status=booked` för dagarna
-  under. Gruppen och status-filtret försvinner vid sökning, Visa dolda, Bara okategoriserade och kategorifilter, så att träffarna
-  är alla. Ett fel i hämtningen av gruppen döljer den bara.
+- Listan hämtar bara `GET /api/transactions` (en period i taget). Preliminära finns inte längre (se "Preliminära är borttagna").
 - Kategorierna hämtas och ordnas i `transactions/categories.ts` (användarens ordning, huvudkategori följd av sina underkategorier).
   Ändra ordningen där, så följer kategorivalen, uppdelningen och regelformuläret med.
 - Kategorivalet är `CategorySheet` (sök, senast använda överst, Gör alltid så). Uppdelningen (`SplitEditor`) görs bara från
@@ -148,9 +146,8 @@ pnpm --filter @kronkoll/<paket> test:coverage
 
 ## Översikten (#254, KK-60)
 
-- Saldot räknas i webben av kontoraderna från `/api/overview` (`overview/balance.ts`): `booked_minor`, `available_minor` och `role`
-  per konto, så Inkomst/Utgift och Buffert summeras var för sig. En sparad kopia från före #252 saknar de fälten och faller
-  tillbaka på `balance_minor`. Valet Bokfört/Med preliminära sparas i `localStorage` (`kronkoll.balance`).
+- Saldot räknas i webben av kontoraderna från `/api/overview` (`overview/balance.ts`): `balance_minor` och `role` per konto, så
+  Inkomst/Utgift och Buffert summeras var för sig. Valet Bokfört/Med preliminära är borttaget (2026-11-30).
 - `CountUp` räknar visuellt i ett `aria-hidden`-element och har slutvärdet i ett dolt. Enhetstester som läser vyns text ska ta bort
   `[aria-hidden=true]` först (se `text()` i `overview.test.tsx`), annars dubbleras beloppen. I E2E: matcha på delar av texten.
 
@@ -166,8 +163,7 @@ pnpm --filter @kronkoll/<paket> test:coverage
 ## Budget (#256, KK-66)
 
 - Överst i Budget ligger `planner/BudgetChart.tsx`: ring (`DonutChart`) och en stapel per huvudkategori med Plan | Utfall. Raderna är länkar till
-  Transaktioner filtrerade på kategorin. Den preliminära delen kommer som `pending_minor` per kategori från `/api/budgets/{period}` och är en del av
-  `actual_minor`. Planeringsformuläret under (`PlannerView.tsx`) har fortfarande sina egna utfallsrader, eftersom de följer det som står i fältet.
+  Transaktioner filtrerade på kategorin. Planeringsformuläret under (`PlannerView.tsx`) har fortfarande sina egna utfallsrader, eftersom de följer det som står i fältet.
 - Bekräftelser i Budget (Ersätt, Ta bort) är `Dialog` och engångsperioderna `Switch`. När dialogen står uppe finns knappen bakom den kvar i jsdom, så
   tester söker inom dialogen. Toasten läses med `.ui-toasts`, eftersom Skeleton också har `role="status"` medan vyn laddas om efter sparande.
 
@@ -194,9 +190,20 @@ pnpm --filter @kronkoll/<paket> test:coverage
 ## Egna kommande poster är borttagna (2026-11-29)
 
 - KK-57 ströks av ägaren: koden och API:t är borta, och migrering 0031 släpper tabellen `planned_items` (0030 finns kvar, eftersom den kan vara körd i drift).
-- Preliminära dragningar som sparades som inkomst före teckenrättningen (Skandia skickar PDNG med minustecken och CRDT) ersätts nu direkt av `reconcile`
-  när banken skickar samma post med rätt tecken (steg 3, `hasSignFlippedTwin`), i stället för att leva kvar i tio dagar.
 - Radernas värde (`.ui-row-value`) får högst 60 % av raden och etiketten bryts med `break-word`. Med `overflow-wrap: anywhere` pressades etiketter ihop till ett tecken per rad.
+
+## Preliminära är borttagna (2026-11-30)
+
+- Ägaren såg 18 preliminära i appen mot 4 hos Skandia, och poster som redan bokförts låg kvar som preliminära. Trolig orsak (inte
+  bekräftad mot riktig data): banken byter id och ibland text när en post bokförs, så avstämningen missade, och en försvunnen
+  preliminär togs bara bort efter tio dagar.
+  Ägaren valde att inte hämta preliminära alls (KK-9, KK-56, KK-60, KK-66, beslut D-no-pending).
+- `adapter-enablebanking` hoppar över allt som inte är `BOOK`. Migrering 0032 raderade sparade `pending` och `removed`. `reconcile`
+  gör bara dedup av bokförda (bank-id först, sedan fingeravtryck inom ±3 dagar).
+- Kolumnen `transactions.status` och värdena `pending` och `removed` finns kvar (CHECK-villkoret, och en ombyggnad av tabellen raderar
+  via kaskad). Koden skriver bara `booked`, och filtren `status <> 'removed'` är ofarliga rester som kan tas bort i en egen PR.
+  Likaså `accounts.balance_type` och `transactions.last_seen_at`, som inte längre används av någon logik.
+- Saldot är bankens saldo (Skandia skickar CLBD, bokfört). Kommande betalningar som banken visar som preliminära syns inte förrän de bokförs.
 
 ## Skandias data (Enable Banking)
 
@@ -204,16 +211,12 @@ pnpm --filter @kronkoll/<paket> test:coverage
   `description`), t.ex. `LIDL188HOOR, STOCKHOLM` eller `AmazonMktplc*BT4W355R4, www.amazon.se`.
   Regler matchar därför på `ruleKey` (motparten, annars meddelandet normaliserat). Avstämningens fingeravtryck
   (`reconcile.ts`) gör likadant sedan #252, annars parades preliminära ihop med bokförda från andra butiker.
-- En preliminär som bokförs släpper kategorin från en regel (`template` eller `learned`), så att `categorizeNew`
-  sätter den igen på den bokförda texten (KK-56-B). Det görs i `transactionRepository.save`.
 - Normaliseringen tar bort ort efter sista kommatecknet, ordernummer efter `*`, ord med siffror på flera
   ställen (koder) och delar av butiksnummer som sitter ihop med namnet. Se `packages/domain/src/normalize.ts`.
 - Alla fyra konton har typen `checking`; två av dem hör till kort. Samtycket går ut 2027-05-01.
-- Skandia skickar preliminära (PDNG) och sätter `booking_date` även på dem. Status är det enda som skiljer.
-- Saldotypen (#252, KK-56-F): adaptern väljer bokfört före tillgängligt (`BALANCE_PREFERENCE`) och sparar typen i
-  `accounts.balance_type` sedan 0025. **Skandia skickar CLBD för alla fyra kontona** (bekräftat av ägaren 2026-11-28),
-  alltså bokfört saldo utan de preliminära. Disponibelt räknas därför som bokfört plus kontots preliminära.
-  `accountBalances` räknar XPCD, ITAV och CLAV som att de preliminära redan är inräknade, och allt annat (även null) som bokfört.
+- Skandia skickar även preliminära (PDNG), men de hoppas över (se ovan).
+- Saldotypen: adaptern väljer bokfört före tillgängligt (`BALANCE_PREFERENCE`) och sparar typen i `accounts.balance_type`
+  sedan 0025. **Skandia skickar CLBD för alla fyra kontona** (bekräftat av ägaren 2026-11-28), alltså bokfört saldo.
 - Första synken skickar `strategy=longest` på `GET /accounts/{id}/transactions` för längsta möjliga historik
   (KK-5-C). Ger det FAILED eller fler sidor än gränsen hämtas 90 dagar (`FIRST_SYNC_DAYS`) i stället.
 - En hel synk tar runt 100 ms CPU (mätt med `wrangler tail kronkoll-api --format json`, fältet `cpuTime`),

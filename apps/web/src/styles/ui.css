@@ -1035,17 +1035,8 @@ ul.loan-preview-list {
   transform-origin: left;
 }
 
-/* Den preliminära delen är samma färg men randig, så att den skiljs åt utan att färgen är det enda. */
-.ui-meter-pending {
-  background: repeating-linear-gradient(135deg, var(--primary) 0 3px, transparent 3px 6px);
-}
-
 .ui-meter-over .ui-meter-fill {
   background: var(--danger);
-}
-
-.ui-meter-over .ui-meter-pending {
-  background: repeating-linear-gradient(135deg, var(--danger) 0 3px, transparent 3px 6px);
 }
 
 .ui-over {

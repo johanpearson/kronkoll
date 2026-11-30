@@ -5,8 +5,8 @@
  * - Inkomst är inkomstkategorier plus okategoriserade insättningar. Utgift räknas som i
  *   budgeten (budget.ts). Interna överföringar och överföringskategorier som Amortering räknas
  *   varken som in eller ut.
- * - Kvar att spendera = budgeterade utgifter − alla utgifter hittills, även de utan budget,
- *   bokförda och preliminära (KK-17-B, D-pending). Kvar per dag räknar med dagens datum.
+ * - Kvar att spendera = budgeterade utgifter − alla bokförda utgifter hittills, även de utan budget
+ *   (KK-17-B). Kvar per dag räknar med dagens datum.
  */
 import { addMonths, daysBetween } from "./calendar.ts";
 import { spendingByCategory, type SpendingInput } from "./budget.ts";

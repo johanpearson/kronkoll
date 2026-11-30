@@ -31,7 +31,6 @@ function api(accounts: unknown[] = ACCOUNTS) {
       urls.push(url.pathname + url.search);
       if (url.pathname === "/api/accounts") return json(200, { items: accounts });
       if (url.pathname === "/api/transactions") return json(200, { period: PERIOD, items: [], next_cursor: null });
-      if (url.pathname === "/api/transactions/pending") return json(200, { items: [], total_minor: 0, count: 0 });
       if (url.pathname.startsWith("/api/budgets/")) return json(200, { period: PERIOD, lines: [], groups: [] });
       if (url.pathname === "/api/insights") return json(200, { period: PERIOD });
       return json(404, { error: "not_found" });
@@ -57,7 +56,7 @@ async function open(path: string) {
 
 const chip = (name: string) => screen.getByRole("button", { name });
 /** Den senaste hämtningen av vyns egen lista. Gruppen Preliminärt har en egen adress och räknas inte hit. */
-const last = (urls: string[], prefix: string) => urls.filter((u) => u.startsWith(prefix) && !u.startsWith("/api/transactions/pending")).at(-1);
+const last = (urls: string[], prefix: string) => urls.filter((u) => u.startsWith(prefix)).at(-1);
 
 describe("accountParams", () => {
   it("ger tomt utan konton och en parameter per konto med kodade id", () => {
@@ -88,8 +87,6 @@ describe.each([
     await settle();
     expect(chip("Gemensamt").getAttribute("aria-pressed")).toBe("true");
     expect(last(urls, endpoint)).toContain("account=acc_1");
-    // Gruppen Preliminärt följer kontofiltret (KK-56-A).
-    if (endpoint === "/api/transactions") expect(urls.filter((u) => u.startsWith("/api/transactions/pending")).at(-1)).toBe("/api/transactions/pending?account=acc_1");
     expect(screen.getByText("Visar bara Gemensamt")).toBeTruthy();
     fireEvent.click(chip("Privat"));
     await settle();

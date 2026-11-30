@@ -26,9 +26,8 @@ function detail(overrides: Record<string, unknown> = {}) {
   return {
     id: "t1",
     account: { id: "acc_1", name: "Privatkonto ••7466", type: "checking" },
-    status: "pending",
     transaction_date: "2026-11-01",
-    booking_date: null,
+    booking_date: "2026-11-03",
     amount_minor: -41250,
     counterparty: "K*ICA NARA SOFO 4711 STHLM",
     counterparty_norm: "ICA NARA SOFO",
@@ -85,12 +84,12 @@ const row = (label: string) =>
   [...document.querySelectorAll(".ui-row-label")].find((el) => el.textContent === label)?.closest(".ui-row")?.querySelector(".ui-row-value")?.textContent;
 
 describe("detaljsidan för en transaktion (#32)", () => {
-  it("visar belopp, datum, status, konto och kategori med källa", async () => {
+  it("visar belopp, datum, bokföringsdag, konto och kategori med källa", async () => {
     api(detail());
     await open();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("K*ICA NARA SOFO 4711 STHLM");
     expect(document.querySelector("main .ui-display")?.textContent).toBe(formatSek(-41250));
-    expect(row("Status")).toBe("Preliminär – väntar på bokföring");
+    expect(row("Bokförd")).toBe("3 nov. 2026");
     expect(row("Datum")).toBe("1 nov. 2026");
     expect(row("Konto")).toBe("Privatkonto ••7466");
     expect(row("Kategori")).toBe("Mat › Livsmedel (mall)");
@@ -135,9 +134,9 @@ describe("detaljsidan för en transaktion (#32)", () => {
   });
 
   it("en bokförd transaktion visar bokföringsdatumet", async () => {
-    api(detail({ status: "booked", booking_date: "2026-11-03", category_source: "manual" }));
+    api(detail({ booking_date: "2026-11-03", category_source: "manual" }));
     await open();
-    expect(row("Status")).toBe("Bokförd 3 nov. 2026");
+    expect(row("Bokförd")).toBe("3 nov. 2026");
     expect(row("Kategori")).toBe("Mat › Livsmedel (vald av dig)");
   });
 
@@ -264,7 +263,7 @@ describe("detaljsidan för en transaktion (#32)", () => {
           ? CATEGORIES
           : path.startsWith("/api/transactions/t1")
             ? detail()
-            : { period: { key: "2026-11", start: "2026-11-01", end: "2026-11-30" }, items: [{ id: "t1", status: "pending", transaction_date: "2026-11-01", amount_minor: -41250, counterparty: "ICA Nära Sofo", description: "", category_id: null, is_internal_transfer: false, split: false }], next_cursor: null };
+            : { period: { key: "2026-11", start: "2026-11-01", end: "2026-11-30" }, items: [{ id: "t1", transaction_date: "2026-11-01", amount_minor: -41250, counterparty: "ICA Nära Sofo", description: "", category_id: null, is_internal_transfer: false, split: false }], next_cursor: null };
         return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
       }),
     );

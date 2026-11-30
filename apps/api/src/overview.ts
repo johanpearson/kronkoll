@@ -15,11 +15,9 @@ import {
   periodTotals,
   recentPeriods,
   todayInStockholm,
-  accountBalances,
   balanceHistory,
   spendingByMainCategory,
   totalBalance,
-  totalBalances,
   trend,
   type BudgetPeriod,
   type BufferTotals,
@@ -75,16 +73,14 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
     const left = leftToSpend({ period, today, budgetMinor, actualMinor: totals.expenseMinor });
     // En koppling som aldrig blev klar (avbruten med BankID) är ingen bank att visa.
     const connections = allConnections.filter((c) => c.status !== "pending_auth");
-    const balances = totalBalances(accounts);
+    const balance = totalBalance(accounts);
     const syncs = connections.flatMap((c) => (c.lastSuccessAt === null ? [] : [c.lastSuccessAt])).sort();
     return json(
       {
         period,
         // Korten på översikten i användarens ordning (KK-61-A).
         cards: overviewCards,
-        balance_minor: totalBalance(accounts),
-        // Bokfört och disponibelt (med preliminära) för valet i översikten (KK-56-F, KK-60-A).
-        balances: { booked_minor: balances.bookedMinor, available_minor: balances.availableMinor, pending_minor: balances.pendingMinor },
+        balance_minor: balance,
         income_minor: totals.incomeMinor,
         expense_minor: totals.expenseMinor,
         net_minor: totals.netMinor,
@@ -98,7 +94,7 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
         // Utgifter per huvudkategori (KK-61-B kort 2) och saldot för varje period räknat bakåt (kort 3). Utelämnas när kortet är av.
         ...(shows("categories") ? { spending_by_category: spendingByMainCategory({ ...input, period }).map((c) => ({ category_id: c.categoryId, amount_minor: c.amountMinor })) } : {}),
         ...(shows("balance-history")
-          ? { balance_history: balanceHistory(balances.bookedMinor, flows, periods, today).map((b) => ({ period: b.period, balance_minor: b.balanceMinor })) }
+          ? { balance_history: balanceHistory(balance, flows, periods, today).map((b) => ({ period: b.period, balance_minor: b.balanceMinor })) }
           : {}),
         // Insikterna som korten Jämförelse, Kommande dragningar och Största utgifterna behöver (KK-24, KK-61-B), bara de som visas.
         ...(insights !== null && shows("comparison") ? { anomalies: insights.anomalies } : {}),
@@ -112,10 +108,7 @@ export async function getOverview(request: Request, env: { DB: D1Database }, syn
         ...(insights !== null && shows("largest") ? { largest: { expenses: insights.top_expenses, categories: insights.top_categories.slice(0, 5) } } : {}),
         buffer: { ...bufferJson(bufferTotals(transactions, period)), trend: bufferTrend(transactions, periods).map(bufferJson) },
         // Uteslutna konton listas inte, så listan summerar till saldot (KK-38-A, KK-53-D). Rollen visar bufferten för sig.
-        accounts: accounts.filter((a) => a.included).map((a) => {
-          const own = a.balanceMinor === null ? null : accountBalances({ amountMinor: a.balanceMinor, type: a.balanceType }, [a.pendingMinor]);
-          return { id: a.id, name: a.name, bank: a.bank, role: a.role, balance_minor: a.balanceMinor, booked_minor: own?.bookedMinor ?? null, available_minor: own?.availableMinor ?? null };
-        }),
+        accounts: accounts.filter((a) => a.included).map((a) => ({ id: a.id, name: a.name, bank: a.bank, role: a.role, balance_minor: a.balanceMinor })),
         connections: connections.map((c) => ({
           id: c.id,
           bank: c.bank,
