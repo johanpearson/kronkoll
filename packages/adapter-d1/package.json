@@ -17,10 +17,10 @@
     "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261016.1",
-    "@vitest/coverage-v8": "5.0.5",
+    "@cloudflare/workers-types": "5.20261216.1",
+    "@vitest/coverage-v8": "5.1.2",
     "drizzle-kit": "0.31.11",
-    "vitest": "5.0.5",
-    "wrangler": "4.151.1"
+    "vitest": "5.1.2",
+    "wrangler": "4.175.0"
   }
 }
